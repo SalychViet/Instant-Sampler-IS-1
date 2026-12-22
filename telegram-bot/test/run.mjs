@@ -438,10 +438,10 @@ await test("language: first /start asks, the choice sticks, the menu can change 
   assert.equal(await env.DB.get("lang:" + FRESH), "ru");
 });
 
-await test("/contacts sends three category tables as CSV files", async () => {
+await test("/contacts sends the category tables as CSV files (ISL-1 and Playback Live)", async () => {
   await post(msg(user(ADMIN), "/contacts"));
   const docs = sent("sendDocument");
-  assert.equal(docs.length, 3);
+  assert.equal(docs.length, 5);
   const tr = await docs[0].body.document.text(), buy = await docs[2].body.document.text();
   assert.deepEqual([...new Uint8Array(await docs[0].body.document.arrayBuffer()).slice(0, 3)], [0xef, 0xbb, 0xbf], "UTF-8 BOM for Excel");
   assert.ok(tr.replace(/^\uFEFF/, "").startsWith("user_id;username"));
@@ -608,6 +608,133 @@ await test("broadcast: preview for the admin only, then everyone who downloaded 
   const got = [...env.DB.m.keys()].filter((k) => k.startsWith("news:0.4.2:")).length;
   assert.equal(got, total, "everyone exactly once");
   assert.ok(!env.DB.m.has("news:0.4.2:" + ADMIN));
+});
+
+// ------------------------------------------------------------------ Playback Live
+const PLU = 4242, PLU2 = 4343;
+
+await test("Playback Live: menu button opens its page with $4.99 and TRY for 5 songs", async () => {
+  await post(msg(user(USER), "/start"));
+  assert.match(JSON.stringify(calls), /"callback_data":"pl"/);
+  await post(cb(user(PLU), "pl"));
+  const m = sent("sendMessage")[0].body;
+  assert.match(m.text, /Playback Live/);
+  assert.match(m.text, /\$4\.99/);
+  assert.match(m.text, /250 ⭐/);
+  assert.match(m.text, /до 5 песен/);
+  assert.deepEqual(m.reply_markup.inline_keyboard.flat().map((b) => b.callback_data), ["pltry", "plbuy", "plmy", "menu"]);
+  await post(msg(user(PLU, "en"), "/playback"));
+  assert.match(texts(), /up to 5 songs/);
+});
+
+await test("Playback Live: TRY before upload → not ready; files upload with their own progress", async () => {
+  await post(cb(user(PLU), "pltry"));
+  assert.match(texts(), /Файлы ещё загружаются/);
+  assert.ok(!env.DB.m.has("pltry:" + PLU));
+  await post({ message: { from: user(ADMIN), chat: { id: ADMIN }, document: { file_name: "Playback_Live_TRY_0.2.apk", file_id: "PL_TRY" } } });
+  assert.match(texts(), /Осталось для Playback Live: 2/);
+  await post({ message: { from: user(ADMIN), chat: { id: ADMIN }, document: { file_name: "Playback_Live_0.2.apk", file_id: "PL_FULL" } } });
+  await post({ message: { from: user(ADMIN), chat: { id: ADMIN }, document: { file_name: "Playback_Live_Lessons.mp4", file_id: "PL_VIDEO" } } });
+  assert.match(texts(), /Playback Live: всё на месте/);
+  await post(msg(user(ADMIN), "/files"));
+  assert.match(texts(), /✅ Playback_Live_TRY_0\.2\.apk/);
+});
+
+await test("Playback Live: TRY sends TRY APK + lessons, never the full APK, and is counted", async () => {
+  await post(cb(user(PLU), "pltry"));
+  const g = sent("sendMediaGroup")[0].body.media.map((x) => x.media);
+  assert.deepEqual(g, ["PL_TRY", "PL_VIDEO"]);
+  assert.ok(!JSON.stringify(calls).includes("PL_FULL"));
+  assert.ok(!JSON.stringify(calls).includes("ID_ISL-1"));
+  assert.match(sent("sendMediaGroup")[0].body.media[1].caption, /Playback Live TRY 0\.2 · https:\/\/github\.com\/SalychViet\/playback-live/);
+  assert.ok(env.DB.m.has("pltry:" + PLU));
+  assert.ok(!env.DB.m.has("try:" + PLU), "ISL-1 TRY list untouched");
+});
+
+await test("Playback Live: /myplayback without purchase; ISL-1 buyer does not own it", async () => {
+  await post(msg(user(PLU), "/myplayback"));
+  assert.match(texts(), /Покупок Playback Live/);
+  await post(cb(user(USER), "plmy"));   // USER bought ISL-1 earlier
+  assert.equal(sent("sendMediaGroup").length, 0);
+});
+
+await test("Playback Live: terms, Stars invoice, pre-checkout and payment", async () => {
+  await post(cb(user(PLU), "plbuy"));
+  assert.match(texts(), /Условия покупки Playback Live/);
+  assert.deepEqual(sent("sendMessage")[0].body.reply_markup.inline_keyboard.flat().map((b) => b.callback_data), ["plpay_stars", "plpay_usdt"]);
+  await post(cb(user(PLU), "plpay_stars"));
+  const inv = sent("sendInvoice")[0].body;
+  assert.equal(inv.title, "Playback Live");
+  assert.equal(inv.payload, "pl:250:");
+  assert.deepEqual(inv.prices, [{ label: "Playback Live", amount: 250 }]);
+  await post({ pre_checkout_query: { id: "pq", from: user(PLU), currency: "XTR", total_amount: 250, invoice_payload: "pl:250:" } });
+  assert.equal(sent("answerPreCheckoutQuery")[0].body.ok, true);
+  await post({ pre_checkout_query: { id: "pq", from: user(PLU), currency: "XTR", total_amount: 450, invoice_payload: "pl:450:" } });
+  assert.equal(sent("answerPreCheckoutQuery")[0].body.ok, false);
+  const pay = { message: { from: user(PLU), chat: { id: PLU }, successful_payment: { currency: "XTR", total_amount: 250, invoice_payload: "pl:250:", telegram_payment_charge_id: "PLCHG1" } } };
+  await post(pay);
+  assert.match(texts(), /Вот ваш Playback Live/);
+  assert.deepEqual(sent("sendMediaGroup")[0].body.media.map((x) => x.media), ["PL_FULL", "PL_VIDEO"]);
+  assert.ok(sent("sendMessage").some((c) => c.body.chat_id === String(ADMIN) && /Продажа Playback Live: 250 ⭐/.test(c.body.text)));
+  const rec = JSON.parse(await env.DB.get("plbuyer:" + PLU));
+  assert.equal(rec.ref, "PLCHG1");
+  assert.equal(rec.product, "pl");
+  assert.ok(!env.DB.m.has("buyer:" + PLU), "does not unlock ISL-1");
+  await post(msg(user(PLU), "/mypro"));
+  assert.equal(sent("sendMediaGroup").length, 0);
+  await post(msg(user(PLU), "/myplayback"));
+  assert.equal(sent("sendMediaGroup")[0].body.media[0].media, "PL_FULL");
+});
+
+await test("Playback Live: USDT invoice and paid check deliver Playback Live", async () => {
+  await post(cb(user(PLU2, "en"), "plpay_usdt"));
+  const ci = calls.find((c) => c.method === "cp.createInvoice").body;
+  assert.equal(ci.amount, "4.99");
+  assert.equal(ci.payload, `pl:${PLU2}:${PLU2}:en:`);
+  const invId = Object.keys(invoices).pop();
+  invoices[invId].status = "paid";
+  await post(cb(user(PLU2, "en"), "chk:" + invId));
+  assert.match(texts(), /Here is your Playback Live/);
+  assert.equal(sent("sendMediaGroup")[0].body.media[0].media, "PL_FULL");
+  assert.equal(JSON.parse(await env.DB.get("plbuyer:" + PLU2)).method, "usdt");
+});
+
+await test("Playback Live: own price and promo codes from PL_* variables", async () => {
+  env.PL_PRICE_USD = "5.99"; env.PL_PROMO_CODES = "stage=3.99";
+  await post(cb(user(PLU), "pl"));
+  assert.match(texts(), /\$5\.99/);
+  await post(msg(user(PLU), "/promo STAGE"));
+  assert.match(texts(), /Условия покупки Playback Live/);
+  assert.match(texts(), /\$3\.99/);
+  await post(msg(user(PLU), "/start pl_stage"));
+  assert.match(texts(), /\$3\.99/);
+  await post(msg(user(PLU), "/promo salychmusic"));   // ISL-1 code stays ISL-1
+  assert.match(texts(), /Условия покупки ISL-1/);
+  delete env.PL_PRICE_USD; delete env.PL_PROMO_CODES;
+});
+
+await test("Playback Live: admin stats, lists, grant and refund", async () => {
+  await post(msg(user(ADMIN), "/stats"));
+  assert.match(texts(), /🎤 Playback Live — TRY: <b>1<\/b>/);
+  assert.match(texts(), /Playback Live: скачали TRY — 1, купили — 2/);
+  await post(cb(user(ADMIN), "adm:plbuy"));
+  assert.match(texts(), /Купили Playback Live: 2/);
+  await post(msg(user(ADMIN), "/grant 7777 pl"));
+  assert.ok(env.DB.m.has("plbuyer:7777"));
+  assert.ok(!env.DB.m.has("buyer:7777"));
+  await post(msg(user(ADMIN), `/refund ${PLU} pl`));
+  assert.equal(sent("refundStarPayment")[0].body.telegram_payment_charge_id, "PLCHG1");
+  assert.ok(!env.DB.m.has("plbuyer:" + PLU));
+  await post(msg(user(ADMIN), "/stats"));
+  assert.match(texts(), /возвратов 1/);
+});
+
+await test("Playback Live: ISL-1 broadcast does not go to Playback Live-only people", async () => {
+  const pre = [...env.DB.m.keys()].filter((k) => k.startsWith("news:")).length;
+  await post(cb(user(ADMIN), "bc:go"));
+  assert.ok(!env.DB.m.has("news:0.4.2:" + PLU2));
+  assert.ok(!env.DB.m.has("news:0.4.2:7777"));
+  assert.equal([...env.DB.m.keys()].filter((k) => k.startsWith("news:")).length, pre);
 });
 
 console.log(`\n${passed} tests passed · KV writes used: ${env.DB.writes}`);

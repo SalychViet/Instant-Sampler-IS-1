@@ -10,6 +10,8 @@
 //     approves or rejects the request, an approved person gets a one-time code (ISL-XXXX-XXXX) for /promo.
 //   * Contact lists for the admin: downloaded TRY, got ISL-1 for a review, bought.
 //   * Files and branding images live in Telegram itself: the admin sends them to the bot once.
+//   * Playback Live (second app): free TRY (up to 5 songs, no time limit) and the full version for
+//     Stars / USDT. Own price (PL_PRICE_USD), own promo codes (PL_PROMO_CODES), own buyers ("plbuyer:<id>").
 //
 // Secrets (Cloudflare → Worker → Settings → Variables and Secrets):
 //   BOT_TOKEN         token from @BotFather
@@ -21,6 +23,7 @@
 //   SALE_UNTIL       end of the sale, ISO time, e.g. 2027-01-01T00:00:00+03:00
 //   PROMO_CODES      code=price pairs, e.g. salychmusic=7.99,friend=5
 //   STARS_PER_USD    conversion for Stars, e.g. 50 (≈ what buyers pay per Star)
+//   PL_PRICE_USD, PL_SALE_PRICE_USD, PL_SALE_UNTIL, PL_PROMO_CODES — the same for Playback Live
 //   ADMIN_ID         (optional) your Telegram id; or claim admin once with /claim <WEBHOOK_SECRET>
 // KV binding: DB
 
@@ -28,6 +31,11 @@ const SOURCE_URL = "https://github.com/SalychViet/Instant-Sampler-IS-1";
 const VERSION = "0.4.2";
 
 const TRIAL_DAYS = 10;
+
+// Playback Live — the second app sold by this bot.
+const PL_VERSION = "0.2";
+const PL_SOURCE_URL = "https://github.com/SalychViet/playback-live";
+const PL_MAX_SONGS = 5;
 const INSTAGRAM = `<a href="https://www.instagram.com/salychmusic?obrf=aGpxZzN2NmlqYzVx&amp;utm_source=qr">@salychmusic</a>`;
 
 // Admin sends documents with exactly these names (the folder "ISL-1 Bot" on the Desktop).
@@ -42,6 +50,9 @@ const FILES = {
   "ISL-1_Manual_EN.pdf": "isl_manual_en",
   "ISL-1_Looper_RU.pdf": "isl_looper_ru",
   "ISL-1_Looper_EN.pdf": "isl_looper_en",
+  [`Playback_Live_TRY_${PL_VERSION}.apk`]: "pl_try_apk",
+  [`Playback_Live_${PL_VERSION}.apk`]: "pl_apk",
+  "Playback_Live_Lessons.mp4": "pl_lessons",
 };
 // Branding images (kept out of the public repo): sent to the bot once as files.
 const IMAGES = { "ISL-1_bot_banner.jpg": "isl_banner", "ISL-1_bot_avatar.jpg": "isl_avatar" };
@@ -49,31 +60,40 @@ const MANUALS = ["isl_manual_ru", "isl_manual_en", "isl_looper_ru", "isl_looper_
 const KIT = {
   try: ["try_apk", "try_install", "try_install_en", ...MANUALS],
   full: ["isl_apk", "isl_install", "isl_install_en", ...MANUALS],
+  pl_try: ["pl_try_apk", "pl_lessons"],
+  pl_full: ["pl_apk", "pl_lessons"],
 };
-const KIT_NAME = { try: "ISL-1 TRY", full: "ISL-1" };
+const KIT_NAME = { try: "ISL-1 TRY", full: "ISL-1", pl_try: "Playback Live TRY", pl_full: "Playback Live" };
+// How many first files of a kit must be uploaded before it can be sent (video lessons are optional).
+const KIT_REQUIRED = { try: 2, full: 2, pl_try: 1, pl_full: 1 };
+const isPlKit = (kind) => kind.startsWith("pl_");
 
 // ------------------------------------------------------------------ pricing
 
 function cents(usd) { return Math.round(parseFloat(usd) * 100); }
 const fmt = (c) => (c / 100).toFixed(2);
 
-function promoTable(env) {
+// Product: "isl" (variables PRICE_USD…) or "pl" (variables PL_PRICE_USD…).
+const VAR = (pr, name) => (pr === "pl" ? "PL_" : "") + name;
+
+function promoTable(env, pr = "isl") {
   const t = {};
-  for (const part of String(env.PROMO_CODES || "").split(",")) {
+  for (const part of String(env[VAR(pr, "PROMO_CODES")] || "").split(",")) {
     const [k, v] = part.split("=").map((s) => (s || "").trim());
     if (k && parseFloat(v) > 0) t[k.toLowerCase()] = cents(v);
   }
   return t;
 }
 
-/** Current ISL-1 price. code: promo code (any case) or empty. */
-function price(env, code, now = Date.now()) {
-  const regular = cents(env.PRICE_USD || "9.99");
-  const saleC = env.SALE_PRICE_USD ? cents(env.SALE_PRICE_USD) : 0;
-  const saleUntil = env.SALE_UNTIL ? Date.parse(env.SALE_UNTIL) : 0;
+/** Current price of ISL-1 (pr "isl") or Playback Live (pr "pl"). code: promo code (any case) or empty. */
+function price(env, code, now = Date.now(), pr = "isl") {
+  const regular = cents(env[VAR(pr, "PRICE_USD")] || (pr === "pl" ? "4.99" : "9.99"));
+  const saleP = env[VAR(pr, "SALE_PRICE_USD")], saleU = env[VAR(pr, "SALE_UNTIL")];
+  const saleC = saleP ? cents(saleP) : 0;
+  const saleUntil = saleU ? Date.parse(saleU) : 0;
   const saleOn = saleC > 0 && saleC < regular && saleUntil > now;
   let c = saleOn ? saleC : regular;
-  const promos = promoTable(env);
+  const promos = promoTable(env, pr);
   const key = String(code || "").toLowerCase();
   const promoOn = !!(key && promos[key] && promos[key] < c);
   if (promoOn) c = promos[key];
@@ -87,10 +107,12 @@ function price(env, code, now = Date.now()) {
     saleOn,
     saleUntil,
     promo: promoOn ? key : "",
+    pr,
   };
 }
+const plPrice = (env, code) => price(env, code, Date.now(), "pl");
 const usdtOn = (env) => !!env.CRYPTO_PAY_TOKEN;
-function isPromo(env, code) { return !!promoTable(env)[String(code || "").toLowerCase()]; }
+function isPromo(env, code, pr = "isl") { return !!promoTable(env, pr)[String(code || "").toLowerCase()]; }
 
 // ------------------------------------------------------------------ texts (RU / EN)
 
@@ -113,7 +135,8 @@ function priceLine(p, lc) {
     s = ru ? `🔥 Скидка до ${saleDate(p, lc)}: <s>$${p.regularUsd}</s> <b>$${p.usd}</b> · <b>${p.stars} ⭐</b>`
            : `🔥 Sale until ${saleDate(p, lc)}: <s>$${p.regularUsd}</s> <b>$${p.usd}</b> · <b>${p.stars} ⭐</b>`;
   } else {
-    s = ru ? `Цена ISL-1: <b>$${p.usd}</b> · <b>${p.stars} ⭐</b>` : `ISL-1 price: <b>$${p.usd}</b> · <b>${p.stars} ⭐</b>`;
+    const name = p.pr === "pl" ? "Playback Live" : "ISL-1";
+    s = ru ? `Цена ${name}: <b>$${p.usd}</b> · <b>${p.stars} ⭐</b>` : `${name} price: <b>$${p.usd}</b> · <b>${p.stars} ⭐</b>`;
   }
   return s;
 }
@@ -200,6 +223,35 @@ const T = {
     faqNoMatch: "Готового ответа на это у меня нет 🤔\nПередать ваше сообщение автору? Он ответит здесь же.",
     askHow: "Напишите вопрос одним сообщением своими словами — я поищу ответ, а если не найду, предложу отправить его автору.",
     askExpired: "Не нашёл ваш вопрос — напишите его ещё раз одним сообщением.",
+    // ---- Playback Live
+    btnPl: "🎤 Playback Live — фонограммы на сцене",
+    plPage: (p) =>
+      `🎤 <b>Playback Live</b> — приложение для живых выступлений под фонограмму на Android 10+.\n\n` +
+      `🎚 Песни из стемов: каждый трек на свой выход звуковой карты, клик и подсказки — в наушники, музыка — в зал.\n` +
+      `🎛 Экран для сцены: волна песни, переходы и пауза ровно по тактам, локаторы как в Ableton.\n` +
+      `⏱ Метроном с отсчётом, смена темпа и тональности без искажений, Ableton Link.\n` +
+      `🔌 USB-звуковые карты, включая прямой режим для карт с 4 выходами (проверено на Traktor Audio 2).\n\n` +
+      `🚀 <b>Playback Live TRY</b> — бесплатно, все функции, до ${PL_MAX_SONGS} песен, без ограничения по времени.\n` +
+      `🎬 Видеоуроки приходят вместе с приложением.\n\n` +
+      priceLine(p, "ru") + `\nЕсть промокод? Отправьте <code>/promo КОД</code>`,
+    btnPlTry: `🚀 Скачать Playback Live TRY (${PL_MAX_SONGS} песен)`,
+    btnPlBuy: "⭐ Купить Playback Live",
+    btnPlMy: "📦 Мой Playback Live",
+    sendingPlTry: `Отправляю Playback Live TRY 👇 Все функции, до ${PL_MAX_SONGS} песен. Видеоуроки — в том же сообщении.`,
+    plTryAfter: `Понравилось? Полная версия без ограничения песен — кнопка ниже. Новую версию ставьте поверх: песни и настройки сохранятся.`,
+    plTerms:
+      `<b>Условия покупки Playback Live</b>\n\n` +
+      `• Вы покупаете файл приложения Playback Live ${PL_VERSION} для Android 10+ и видеоуроки.\n` +
+      `• Файлы приходят сюда сразу после оплаты; повторно — командой /myplayback.\n` +
+      `• Перед покупкой попробуйте бесплатную Playback Live TRY: все функции, до ${PL_MAX_SONGS} песен. Обязательно проверьте свою звуковую карту.\n` +
+      `• Если Playback Live не запускается на вашем устройстве, напишите в /paysupport в течение 14 дней — вернём оплату.\n` +
+      `• Лицензия GNU GPL v3; исходный код: ${PL_SOURCE_URL}\n` +
+      `• Бот хранит ваш Telegram id, имя и username, чтобы выдавать покупку и вести статистику; эти данные никому не передаются.\n` +
+      `• Продавец: Salavat (SALYCH MUSIC).`,
+    plInvoiceDesc: `Playback Live ${PL_VERSION}: фонограммы на сцене — стемы по выходам карты, клик в наушники, переходы по тактам, локаторы, варпинг, Ableton Link. APK для Android 10+ и видеоуроки.`,
+    plThanks: "Спасибо за покупку! 🎉 Вот ваш Playback Live 👇 Это отдельное от TRY приложение: песни нужно добавить заново.",
+    plAlreadyBought: "У вас уже есть Playback Live — отправляю файлы ещё раз 👇",
+    plNoPurchase: "Покупок Playback Live на этом аккаунте не найдено. Купить: /buyplayback",
   },
   en: {
     welcome: (p) =>
@@ -282,6 +334,35 @@ const T = {
     faqNoMatch: "I don't have a ready answer for this 🤔\nShall I send your message to the author? The reply will come here.",
     askHow: "Type your question in one message — I will look for an answer, and if there is none, offer to send it to the author.",
     askExpired: "I could not find your question — please send it again in one message.",
+    // ---- Playback Live
+    btnPl: "🎤 Playback Live — backing tracks on stage",
+    plPage: (p) =>
+      `🎤 <b>Playback Live</b> — an app for live shows with backing tracks on Android 10+.\n\n` +
+      `🎚 Songs from stems: every track to its own output of your audio interface, click and cues to the headphones, music to the room.\n` +
+      `🎛 A stage screen: song waveform, jumps and pause exactly on the bar, locators like in Ableton.\n` +
+      `⏱ Metronome with count-in, tempo and key change without artifacts, Ableton Link.\n` +
+      `🔌 USB audio interfaces, including a direct mode for 4-output cards (tested with Traktor Audio 2).\n\n` +
+      `🚀 <b>Playback Live TRY</b> — free, all features, up to ${PL_MAX_SONGS} songs, no time limit.\n` +
+      `🎬 Video lessons come with the app.\n\n` +
+      priceLine(p, "en") + `\nHave a promo code? Send <code>/promo CODE</code>`,
+    btnPlTry: `🚀 Download Playback Live TRY (${PL_MAX_SONGS} songs)`,
+    btnPlBuy: "⭐ Buy Playback Live",
+    btnPlMy: "📦 My Playback Live",
+    sendingPlTry: `Here is Playback Live TRY 👇 All features, up to ${PL_MAX_SONGS} songs. The video lessons are in the same message.`,
+    plTryAfter: `Like it? The full version has no song limit — tap the button below. Install new versions over the old one: songs and settings are kept.`,
+    plTerms:
+      `<b>Playback Live purchase terms</b>\n\n` +
+      `• You are buying the Playback Live ${PL_VERSION} app file for Android 10+ and the video lessons.\n` +
+      `• The files arrive here right after payment; get them again any time with /myplayback.\n` +
+      `• Please try the free Playback Live TRY first: all features, up to ${PL_MAX_SONGS} songs. Be sure to check your audio interface.\n` +
+      `• If Playback Live does not run on your device, contact /paysupport within 14 days for a refund.\n` +
+      `• Licensed under the GNU GPL v3; source code: ${PL_SOURCE_URL}\n` +
+      `• The bot stores your Telegram id, name and username to deliver your purchase and keep statistics; they are not shared with anyone.\n` +
+      `• Seller: Salavat (SALYCH MUSIC).`,
+    plInvoiceDesc: `Playback Live ${PL_VERSION}: backing tracks on stage — stems to card outputs, click to headphones, bar-quantized jumps, locators, warping, Ableton Link. APK for Android 10+ and video lessons.`,
+    plThanks: "Thank you for your purchase! 🎉 Here is your Playback Live 👇 It is a separate app from TRY — add your songs again.",
+    plAlreadyBought: "You already own Playback Live — sending the files again 👇",
+    plNoPurchase: "No Playback Live purchase found for this account. Buy: /buyplayback",
   },
 };
 
@@ -326,6 +407,7 @@ function mainMenu(t, code) {
     [{ text: t.btnTry, callback_data: "try" }],
     [{ text: t.btnBuy, callback_data: "buy" + codeSuffix(code) }],
     [{ text: t.btnWant, callback_data: "want" }],
+    [{ text: t.btnPl, callback_data: "pl" }],
     [{ text: t.btnMyPro, callback_data: "mypro" }, { text: t.btnAbout, callback_data: "about" }],
     [{ text: t.btnFaq, callback_data: "faq" }, { text: t.btnSupport, callback_data: "support" }],
   ]);
@@ -558,7 +640,7 @@ async function getFileIds(env, kind) {
 
 async function sendKit(env, chatId, kind, t) {
   const ids = await getFileIds(env, kind);
-  if (!ids[0] || !ids[1]) {
+  if (ids.slice(0, KIT_REQUIRED[kind]).some((v) => !v)) {
     await send(env, chatId, t.notReady);
     const a = await adminChat(env);
     if (a) await send(env, a, `⚠️ Нет файла для ${KIT_NAME[kind]} — пришлите его боту, список: /files`);
@@ -568,37 +650,41 @@ async function sendKit(env, chatId, kind, t) {
   const media = docs.map((id, i) => ({
     type: "document",
     media: id,
-    ...(i === docs.length - 1 ? { caption: `${KIT_NAME[kind]} ${VERSION} · ${SOURCE_URL}` } : {}),
+    ...(i === docs.length - 1 ? { caption: `${KIT_NAME[kind]} ${isPlKit(kind) ? PL_VERSION : VERSION} · ${isPlKit(kind) ? PL_SOURCE_URL : SOURCE_URL}` } : {}),
   }));
   if (media.length === 1) await tg(env, "sendDocument", { chat_id: chatId, document: media[0].media, caption: media[0].caption });
   else await tg(env, "sendMediaGroup", { chat_id: chatId, media });
   return true;
 }
 
-async function getPurchase(env, userId) {
-  const v = await env.DB.get("buyer:" + userId);
+// Purchase records: "buyer:<id>" — ISL-1, "plbuyer:<id>" — Playback Live.
+const BUYER = (pr) => (pr === "pl" ? "plbuyer:" : "buyer:");
+
+async function getPurchase(env, userId, pr = "isl") {
+  const v = await env.DB.get(BUYER(pr) + userId);
   return v ? JSON.parse(v) : null;
 }
 
 /** Record a purchase once and deliver. `ref` is unique per payment (charge id / invoice id). */
-async function completePurchase(env, user, chatId, method, ref, amount, promo = "", resendIfDone = true) {
+async function completePurchase(env, user, chatId, method, ref, amount, promo = "", resendIfDone = true, pr = "isl") {
   const t = T[lang(user)];
+  const kit = pr === "pl" ? "pl_full" : "full";
   const refKey = "paid:" + method + ":" + ref;
   if (await env.DB.get(refKey)) {
-    if (resendIfDone && (await sendKit(env, chatId, "full", t))) await trackProDownload(env, user);
+    if (resendIfDone && (await sendKit(env, chatId, kit, t))) await trackProDownload(env, user, pr);
     return;
   }
-  const rec = { ...contactOf(user), method, ref: String(ref), amount: String(amount), promo, date: new Date().toISOString() };
+  const rec = { ...contactOf(user), method, ref: String(ref), amount: String(amount), promo, date: new Date().toISOString(), ...(pr === "pl" ? { product: "pl" } : {}) };
   await env.DB.put(refKey, JSON.stringify(rec));
-  await env.DB.put("buyer:" + user.id, JSON.stringify(rec));
-  await trackSale(env, method, amount);
-  await send(env, chatId, t.thanks);
-  if (await sendKit(env, chatId, "full", t)) await trackProDownload(env, user);
+  await env.DB.put(BUYER(pr) + user.id, JSON.stringify(rec));
+  await trackSale(env, method, amount, pr);
+  await send(env, chatId, pr === "pl" ? t.plThanks : t.thanks);
+  if (await sendKit(env, chatId, kit, t)) await trackProDownload(env, user, pr);
   const a = await adminChat(env);
   if (a) {
     const who = user.username ? "@" + user.username : user.first_name || "";
     await send(env, a,
-      `💰 Продажа ISL-1: ${escapeHtml(amount)} ${method === "stars" ? "⭐" : method === "usdt" ? "USDT" : ""}` +
+      `💰 Продажа ${pr === "pl" ? "Playback Live" : "ISL-1"}: ${escapeHtml(amount)} ${method === "stars" ? "⭐" : method === "usdt" ? "USDT" : ""}` +
       (promo ? ` · промокод ${escapeHtml(promo)}` : "") +
       ` от ${escapeHtml(who)} (<code>${user.id}</code>)\nref: <code>${escapeHtml(String(ref))}</code>`);
   }
@@ -616,6 +702,9 @@ const STAR_PAYOUT_USD = 0.013;   // ≈ what one Star brings on withdrawal via F
 
 const monthKey = (d = new Date(Date.now())) => new Date(d.getTime() + 3 * 3600e3).toISOString().slice(0, 7);
 const emptyBlock = () => ({ tryDl: 0, tryUsers: 0, reviewN: 0, proDl: 0, starsN: 0, starsSum: 0, usdtN: 0, usdtSum: 0, manualN: 0, refundN: 0, refundStars: 0 });
+// Playback Live numbers live in the same blocks under "pl*" names (added lazily, old records have none).
+const PL_FIELDS = ["plTryDl", "plTryUsers", "plDl", "plStarsN", "plStarsSum", "plUsdtN", "plUsdtSum", "plManualN", "plRefundN", "plRefundStars"];
+const plGet = (b, k) => b[k] || 0;
 
 async function getStats(env) {
   const raw = await env.DB.get("stats");
@@ -624,7 +713,7 @@ async function getStats(env) {
   const s = { total: emptyBlock(), months: {} };
   for (const name of await listKeys(env, "paid:")) {
     const rec = JSON.parse((await env.DB.get(name)) || "null");
-    if (rec) addSale(s, rec.method, Number(rec.amount) || 0, rec.date ? new Date(rec.date) : undefined);
+    if (rec) addSale(s, rec.method, Number(rec.amount) || 0, rec.date ? new Date(rec.date) : undefined, rec.product === "pl" ? "pl" : "isl");
   }
   return s;
 }
@@ -636,7 +725,14 @@ function bump(s, fn, date) {
   fn(s.months[m]);
 }
 
-function addSale(s, method, amount, date) {
+function addSale(s, method, amount, date, pr = "isl") {
+  if (pr === "pl") {
+    return bump(s, (b) => {
+      if (method === "stars") { b.plStarsN = plGet(b, "plStarsN") + 1; b.plStarsSum = plGet(b, "plStarsSum") + amount; }
+      else if (method === "usdt") { b.plUsdtN = plGet(b, "plUsdtN") + 1; b.plUsdtSum = Math.round((plGet(b, "plUsdtSum") + amount) * 100) / 100; }
+      else b.plManualN = plGet(b, "plManualN") + 1;
+    }, date);
+  }
   bump(s, (b) => {
     if (method === "stars") { b.starsN++; b.starsSum += amount; }
     else if (method === "usdt") { b.usdtN++; b.usdtSum = Math.round((b.usdtSum + amount) * 100) / 100; }
@@ -667,15 +763,16 @@ const contactOf = (user) => ({
   language: user.language_code || "",
 });
 
-/** A TRY kit was delivered: count it and remember the contact. */
-async function trackTry(env, user) {
+/** A TRY kit was delivered: count it and remember the contact ("try:<id>" ISL-1, "pltry:<id>" Playback Live). */
+async function trackTry(env, user, pr = "isl") {
   if (!user || (await isAdmin(env, user.id))) return;
-  const key = "try:" + user.id;
+  const key = (pr === "pl" ? "pltry:" : "try:") + user.id;
   const old = JSON.parse((await env.DB.get(key)) || "null");
   const now = new Date(Date.now()).toISOString();
   await env.DB.put(key, JSON.stringify({ ...contactOf(user), first_date: old ? old.first_date : now, last_date: now, downloads: (old ? old.downloads : 0) + 1 }));
   const s = await getStats(env);
-  bump(s, (b) => { b.tryDl = (b.tryDl || 0) + 1; if (!old) b.tryUsers = (b.tryUsers || 0) + 1; });
+  if (pr === "pl") bump(s, (b) => { b.plTryDl = plGet(b, "plTryDl") + 1; if (!old) b.plTryUsers = plGet(b, "plTryUsers") + 1; });
+  else bump(s, (b) => { b.tryDl = (b.tryDl || 0) + 1; if (!old) b.tryUsers = (b.tryUsers || 0) + 1; });
   await saveStats(env, s);
 }
 
@@ -686,22 +783,24 @@ async function trackReview(env) {
 }
 
 /** A full ISL-1 kit was delivered (purchase, review or /mypro). */
-async function trackProDownload(env, user) {
+async function trackProDownload(env, user, pr = "isl") {
   if (!user || (await isAdmin(env, user.id))) return;
   const s = await getStats(env);
-  bump(s, (b) => { b.proDl++; });
+  bump(s, pr === "pl" ? (b) => { b.plDl = plGet(b, "plDl") + 1; } : (b) => { b.proDl++; });
   await saveStats(env, s);
 }
 
-async function trackSale(env, method, amount) {
+async function trackSale(env, method, amount, pr = "isl") {
   const s = await getStats(env);
-  addSale(s, method, Number(amount) || 0);
+  addSale(s, method, Number(amount) || 0, undefined, pr);
   await saveStats(env, s);
 }
 
-async function trackRefund(env, stars) {
+async function trackRefund(env, stars, pr = "isl") {
   const s = await getStats(env);
-  bump(s, (b) => { b.refundN++; b.refundStars += Number(stars) || 0; });
+  bump(s, pr === "pl"
+    ? (b) => { b.plRefundN = plGet(b, "plRefundN") + 1; b.plRefundStars = plGet(b, "plRefundStars") + (Number(stars) || 0); }
+    : (b) => { b.refundN++; b.refundStars += Number(stars) || 0; });
   await saveStats(env, s);
 }
 
@@ -718,7 +817,15 @@ function statsBlock(env, b) {
     `💎 ISL-1 — продаж: <b>${b.starsN + b.usdtN}</b>` + (b.manualN ? ` · выдано вручную: ${b.manualN}` : "") + ` · выдач файлов: ${b.proDl}\n` +
     `⭐ Stars: <b>${netStars} ⭐</b> · продаж: ${b.starsN}` + (b.refundN ? ` · возвратов: ${b.refundN} (−${b.refundStars} ⭐)` : "") + ` · ≈ $${money(starsUsd)} к выводу\n` +
     `💵 USDT: <b>${money(b.usdtSum)}</b> · продаж: ${b.usdtN}\n` +
-    `💰 Итого ≈ <b>$${money(starsUsd + b.usdtSum)}</b>`;
+    plStatsLines(b, rate) +
+    `💰 Итого ≈ <b>$${money(starsUsd + b.usdtSum + (plGet(b, "plStarsSum") - plGet(b, "plRefundStars")) * rate + plGet(b, "plUsdtSum"))}</b>`;
+}
+
+function plStatsLines(b, rate) {
+  const net = plGet(b, "plStarsSum") - plGet(b, "plRefundStars");
+  return `🎤 Playback Live — TRY: <b>${plGet(b, "plTryDl")}</b> · людей: ${plGet(b, "plTryUsers")} · ` +
+    `продаж: <b>${plGet(b, "plStarsN") + plGet(b, "plUsdtN")}</b>` + (plGet(b, "plManualN") ? ` · вручную: ${plGet(b, "plManualN")}` : "") +
+    ` · ⭐ ${net}` + (plGet(b, "plRefundN") ? ` (возвратов ${plGet(b, "plRefundN")})` : "") + ` · USDT ${money(plGet(b, "plUsdtSum"))} · ≈ $${money(net * rate + plGet(b, "plUsdtSum"))}\n`;
 }
 
 async function showStats(env, chat) {
@@ -729,10 +836,13 @@ async function showStats(env, chat) {
   const tryContacts = (await listKeys(env, "try:")).length;
   const reviewers = (await listKeys(env, "reviewer:")).length;
   const buyers = (await listKeys(env, "buyer:")).length;
+  const plTry = (await listKeys(env, "pltry:")).length;
+  const plBuyers = (await listKeys(env, "plbuyer:")).length;
   return send(env, chat,
     `📊 <b>Статистика ISL-1</b>\n\n<b>За всё время</b>\n${statsBlock(env, s.total)}\n\n` +
     `<b>За ${MONTHS_RU[Number(mm) - 1]}</b>\n${statsBlock(env, cur)}\n\n` +
-    `👥 Контакты: скачали TRY — ${tryContacts}, за отзыв — ${reviewers}, купили — ${buyers}. Списки: /list, таблицы: /contacts\n` +
+    `👥 Контакты ISL-1: скачали TRY — ${tryContacts}, за отзыв — ${reviewers}, купили — ${buyers}.\n` +
+    `🎤 Playback Live: скачали TRY — ${plTry}, купили — ${plBuyers}. Списки: /list, таблицы: /contacts\n` +
     `<i>Stars в долларах — примерно, по курсу вывода ~$${Number(env.STAR_PAYOUT_USD) || STAR_PAYOUT_USD} за ⭐; Stars можно вывести через 21 день после оплаты.</i>`);
 }
 
@@ -759,6 +869,10 @@ const LISTS = {
             cols: ["user_id", "username", "first_name", "last_name", "language", "date", "instagram", "code"] },
   buy: { prefix: "buyer:", title: "💎 Купили", file: "ISL-1_buyers", date: "date",
          cols: ["user_id", "username", "first_name", "last_name", "language", "date", "method", "amount", "promo", "ref"] },
+  pltry: { prefix: "pltry:", title: "🎤 Скачали Playback Live TRY", file: "Playback_Live_TRY", date: "last_date",
+           cols: ["user_id", "username", "first_name", "last_name", "language", "first_date", "last_date", "downloads"] },
+  plbuy: { prefix: "plbuyer:", title: "🎤 Купили Playback Live", file: "Playback_Live_buyers", date: "date",
+           cols: ["user_id", "username", "first_name", "last_name", "language", "date", "method", "amount", "promo", "ref"] },
 };
 
 async function listRows(env, l) {
@@ -770,7 +884,7 @@ async function listRows(env, l) {
 /** /contacts [try|review|buy] — the contact lists as CSV files (open in Excel / Numbers / Google Sheets). */
 async function sendContacts(env, chat, which) {
   const day = new Date(Date.now()).toISOString().slice(0, 10);
-  const names = LISTS[which] ? [which] : ["try", "review", "buy"];
+  const names = LISTS[which] ? [which] : Object.keys(LISTS);
   for (const n of names) {
     const l = LISTS[n];
     const rows = await listRows(env, l);
@@ -798,6 +912,8 @@ function listsMenu() {
     [{ text: LISTS.try.title, callback_data: "adm:try" }],
     [{ text: LISTS.review.title, callback_data: "adm:review" }],
     [{ text: LISTS.buy.title, callback_data: "adm:buy" }],
+    [{ text: LISTS.pltry.title, callback_data: "adm:pltry" }],
+    [{ text: LISTS.plbuy.title, callback_data: "adm:plbuy" }],
     [{ text: "📬 Заявки на отзыв", callback_data: "adm:req" }],
   ]);
 }
@@ -1045,12 +1161,12 @@ async function handleCryptoWebhook(request, env) {
 async function deliverIfInvoicePaid(env, inv, expectUserId, resendIfDone = true) {
   // Invoices can only be created with our Crypto Pay token, i.e. by this bot, at the price of that moment.
   if (!inv || inv.status !== "paid" || inv.asset !== "USDT") return false;
-  const p = String(inv.payload || "").split(":"); // pro:<userId>:<chatId>:<lang>:<promo>
-  if (p[0] !== "pro" || !/^\d+$/.test(p[1] || "")) return false;
+  const p = String(inv.payload || "").split(":"); // pro|pl:<userId>:<chatId>:<lang>:<promo>
+  if ((p[0] !== "pro" && p[0] !== "pl") || !/^\d+$/.test(p[1] || "")) return false;
   const userId = Number(p[1]);
   if (expectUserId && userId !== expectUserId) return false;
   const user = { id: userId, language_code: p[3] === "ru" ? "ru" : "en" };
-  await completePurchase(env, user, Number(p[2] || userId), "usdt", inv.invoice_id, inv.amount, p[4] || "", resendIfDone);
+  await completePurchase(env, user, Number(p[2] || userId), "usdt", inv.invoice_id, inv.amount, p[4] || "", resendIfDone, p[0] === "pl" ? "pl" : "isl");
   return true;
 }
 
@@ -1094,6 +1210,10 @@ async function onText(m, env) {
       if (arg === "try" || arg === "free") return sendTry(env, chat, t, m.from);
       if (arg === "buy") return showTerms(env, chat, t, "");
       if (arg === "want") return wantFree(env, m.from, chat, t);
+      if (arg === "pl" || arg === "playback") return plWelcome(env, chat, t, "");
+      if (arg === "pltry") return sendPlTry(env, chat, t, m.from);
+      if (arg === "plbuy") return showPlTerms(env, chat, t, "");
+      if (arg && arg.startsWith("pl_") && isPromo(env, arg.slice(3), "pl")) return applyPlPromo(env, chat, t, arg.slice(3));
       if (isReviewCode(arg)) return redeemCode(env, m.from, chat, t, arg);
       if (arg && isPromo(env, arg)) return applyPromo(env, chat, t, arg);
       if (m.from.langUnset) return send(env, chat, LANG_ASK, langMenu());
@@ -1111,9 +1231,19 @@ async function onText(m, env) {
     case "/promo":
       if (!arg) return send(env, chat, t.promoHow);
       if (isReviewCode(arg)) return redeemCode(env, m.from, chat, t, arg);
+      if (!isPromo(env, arg) && isPromo(env, arg, "pl")) return applyPlPromo(env, chat, t, arg);
       return applyPromo(env, chat, t, arg);
     case "/terms":
       return send(env, chat, t.terms);
+    case "/playback":
+      return plWelcome(env, chat, t, "");
+    case "/trypl":
+    case "/tryplayback":
+      return sendPlTry(env, chat, t, m.from);
+    case "/buyplayback":
+      return showPlTerms(env, chat, t, arg && isPromo(env, arg, "pl") ? arg : "");
+    case "/myplayback":
+      return myPl(env, m.from, chat, t);
     case "/mypro":
       return myPro(env, m.from, chat, t);
     case "/about":
@@ -1159,6 +1289,48 @@ async function showTerms(env, chat, t, code, prefix = "") {
   await send(env, chat, prefix + t.terms + "\n\n" + priceLine(p, t === T.ru ? "ru" : "en") + "\n" + t.choosePay, kb(rows));
 }
 
+// ---- Playback Live
+
+function plMenu(t, code) {
+  return kb([
+    [{ text: t.btnPlTry, callback_data: "pltry" }],
+    [{ text: t.btnPlBuy, callback_data: "plbuy" + codeSuffix(code) }],
+    [{ text: t.btnPlMy, callback_data: "plmy" }, { text: t.btnMenu, callback_data: "menu" }],
+  ]);
+}
+
+async function plWelcome(env, chat, t, code, prefix = "") {
+  return send(env, chat, prefix + t.plPage(plPrice(env, code)), plMenu(t, plPrice(env, code).promo));
+}
+
+async function sendPlTry(env, chat, t, user) {
+  const ids = await getFileIds(env, "pl_try");
+  if (ids[0]) await send(env, chat, t.sendingPlTry);
+  if (await sendKit(env, chat, "pl_try", t)) {
+    await trackTry(env, user, "pl");
+    await send(env, chat, t.plTryAfter, kb([[{ text: t.btnPlBuy, callback_data: "plbuy" }]]));
+  }
+}
+
+async function showPlTerms(env, chat, t, code, prefix = "") {
+  const p = plPrice(env, code);
+  const rows = [[{ text: t.payStars(p), callback_data: "plpay_stars" + codeSuffix(p.promo) }]];
+  if (usdtOn(env)) rows.push([{ text: t.payUsdt(p), callback_data: "plpay_usdt" + codeSuffix(p.promo) }]);
+  await send(env, chat, prefix + t.plTerms + "\n\n" + priceLine(p, t === T.ru ? "ru" : "en") + "\n" + t.choosePay, kb(rows));
+}
+
+async function applyPlPromo(env, chat, t, code) {
+  const p = plPrice(env, code);
+  if (!p.promo) return send(env, chat, t.promoNoGain);
+  return showPlTerms(env, chat, t, p.promo, t.promoOk(p) + "\n\n");
+}
+
+async function myPl(env, user, chat, t) {
+  if (!(await getPurchase(env, user.id, "pl"))) return send(env, chat, t.plNoPurchase);
+  await send(env, chat, t.plAlreadyBought);
+  if (await sendKit(env, chat, "pl_full", t)) await trackProDownload(env, user, "pl");
+}
+
 async function myPro(env, user, chat, t) {
   if (!(await hasFull(env, user.id))) return send(env, chat, t.noPurchase);
   await send(env, chat, t.alreadyBought);
@@ -1170,9 +1342,11 @@ async function forwardToAdmin(env, from, chat, cmd, text, t) {
   if (!a) return;
   const who = from.username ? "@" + from.username : from.first_name || "";
   const bought = await getPurchase(env, from.id);
+  const plBought = await getPurchase(env, from.id, "pl");
   await send(env, a,
     `${cmd === "/paysupport" ? "🧾 PAYSUPPORT" : cmd === "ask" ? "❓ ВОПРОС (автоответ не помог)" : "💬 SUPPORT"} от ${escapeHtml(who)} (<code>${from.id}</code>)` +
     (bought ? `\nISL-1 куплен: ${bought.method} ${escapeHtml(bought.amount)}, ref <code>${escapeHtml(bought.ref)}</code>` : "") +
+    (plBought ? `\nPlayback Live куплен: ${plBought.method} ${escapeHtml(plBought.amount)}, ref <code>${escapeHtml(plBought.ref)}</code>` : "") +
     `\n\n${escapeHtml(text)}\n\nОтветить: <code>/reply ${from.id} текст</code>`);
   await send(env, chat, t.sentToAuthor);
 }
@@ -1199,6 +1373,10 @@ async function onCallback(q, env) {
   if (d === "about") return send(env, chat, t.about);
   if (d === "support") return send(env, chat, t.support);
   if (d === "menu") return welcome(env, chat, t, "");
+  if (d === "pl") return plWelcome(env, chat, t, code);
+  if (d === "pltry") return sendPlTry(env, chat, t, q.from);
+  if (d === "plbuy") return showPlTerms(env, chat, t, code);
+  if (d === "plmy") return myPl(env, q.from, chat, t);
   if (d === "faq" && !code) return send(env, chat, t.faqTitle, faqMenu(t, lang(q.from)));
   if (d === "faq") {
     const f = FAQ.find((x) => x.id === code);
@@ -1212,26 +1390,29 @@ async function onCallback(q, env) {
     await env.DB.delete("q:" + q.from.id);
     return forwardToAdmin(env, q.from, chat, "ask", question, t);
   }
-  if (d === "pay_stars") {
-    const p = price(env, code);
+  if (d === "pay_stars" || d === "plpay_stars") {
+    const pl = d === "plpay_stars";
+    const p = pl ? plPrice(env, code) : price(env, code);
+    const name = pl ? "Playback Live" : "ISL-1";
     return tg(env, "sendInvoice", {
       chat_id: chat,
-      title: "ISL-1",
-      description: t.invoiceDesc,
-      payload: `pro:${p.stars}:${p.promo}`,
+      title: name,
+      description: pl ? t.plInvoiceDesc : t.invoiceDesc,
+      payload: `${pl ? "pl" : "pro"}:${p.stars}:${p.promo}`,
       provider_token: "",
       currency: "XTR",
-      prices: [{ label: "ISL-1", amount: p.stars }],
+      prices: [{ label: name, amount: p.stars }],
     });
   }
-  if (d === "pay_usdt") {
+  if (d === "pay_usdt" || d === "plpay_usdt") {
     if (!usdtOn(env)) return send(env, chat, t.usdtOff);
-    const p = price(env, code);
+    const pl = d === "plpay_usdt";
+    const p = pl ? plPrice(env, code) : price(env, code);
     const r = await cryptoPay(env, "createInvoice", {
       asset: "USDT",
       amount: p.usd,
-      description: t.invoiceDesc.slice(0, 1000),
-      payload: `pro:${q.from.id}:${chat}:${lang(q.from)}:${p.promo}`,
+      description: (pl ? t.plInvoiceDesc : t.invoiceDesc).slice(0, 1000),
+      payload: `${pl ? "pl" : "pro"}:${q.from.id}:${chat}:${lang(q.from)}:${p.promo}`,
       expires_in: 3600,
     });
     if (!r.ok) return send(env, chat, t.usdtOff);
@@ -1252,9 +1433,10 @@ async function onCallback(q, env) {
 async function onPreCheckout(q, env) {
   const t = T[lang(q.from)];
   const [tag, , code = ""] = String(q.invoice_payload).split(":");
-  const p = price(env, code);
-  const haveFiles = !!(await getFileIds(env, "full"))[0];
-  const ok = q.currency === "XTR" && tag === "pro" && q.total_amount === p.stars && haveFiles;
+  const pl = tag === "pl";
+  const p = pl ? plPrice(env, code) : price(env, code);
+  const haveFiles = !!(await getFileIds(env, pl ? "pl_full" : "full"))[0];
+  const ok = q.currency === "XTR" && (tag === "pro" || pl) && q.total_amount === p.stars && haveFiles;
   return tg(env, "answerPreCheckoutQuery", ok
     ? { pre_checkout_query_id: q.id, ok: true }
     : { pre_checkout_query_id: q.id, ok: false, error_message: haveFiles ? t.priceChanged : t.notReady });
@@ -1262,9 +1444,10 @@ async function onPreCheckout(q, env) {
 
 async function onPaid(m, env) {
   const p = m.successful_payment;
-  if (p.currency !== "XTR" || !String(p.invoice_payload).startsWith("pro:")) return;
+  const tag = String(p.invoice_payload).split(":")[0];
+  if (p.currency !== "XTR" || (tag !== "pro" && tag !== "pl")) return;
   const promo = String(p.invoice_payload).split(":")[2] || "";
-  await completePurchase(env, m.from, m.chat.id, "stars", p.telegram_payment_charge_id, p.total_amount, promo);
+  await completePurchase(env, m.from, m.chat.id, "stars", p.telegram_payment_charge_id, p.total_amount, promo, true, tag === "pl" ? "pl" : "isl");
 }
 
 // ------------------------------------------------------------------ admin
@@ -1294,14 +1477,16 @@ async function onAdminDocument(m, env) {
       `Не знаю файл <code>${escapeHtml(name)}</code>. Ожидаю одно из:\n` + [...Object.keys(FILES), ...Object.keys(IMAGES)].map((f) => "• " + f).join("\n"));
   }
   await env.DB.put("file:" + key, m.document.file_id);
-  return send(env, m.chat.id, `✅ ${escapeHtml(name)} сохранён.` + (await progress(env)));
+  return send(env, m.chat.id, `✅ ${escapeHtml(name)} сохранён.` + (await progress(env, key.startsWith("pl_"))));
 }
 
-async function progress(env) {
-  const need = [...Object.values(FILES).map((k) => "file:" + k), ...Object.values(IMAGES).map((k) => "img:" + k)];
+/** How many files are still missing — for ISL-1 (files + images) or for Playback Live. */
+async function progress(env, pl = false) {
+  const files = Object.values(FILES).filter((k) => k.startsWith("pl_") === pl).map((k) => "file:" + k);
+  const need = pl ? files : [...files, ...Object.values(IMAGES).map((k) => "img:" + k)];
   const have = await Promise.all(need.map((k) => env.DB.get(k)));
   const left = have.filter((v) => !v).length;
-  return left ? `\nОсталось: ${left}` : "\nВсё на месте 🎉 Бот готов к продажам.";
+  return left ? `\nОсталось${pl ? " для Playback Live" : ""}: ${left}` : pl ? "\nPlayback Live: всё на месте 🎉" : "\nВсё на месте 🎉 Бот готов к продажам.";
 }
 
 async function onAdminImage(m, env, kind) {
@@ -1332,7 +1517,7 @@ async function onAdminImage(m, env, kind) {
 async function onAdminText(m, env, cmd, rest, arg) {
   const chat = m.chat.id;
   if (cmd === "/admin") {
-    const p = price(env, ""), pr = promoTable(env), me = (await env.DB.get("me")) || "ваш_бот";
+    const p = price(env, ""), pr = promoTable(env), plPr = promoTable(env, "pl"), me = (await env.DB.get("me")) || "ваш_бот";
     return send(env, chat,
       `<b>Команды автора</b>\n` +
       `• пришлите файл из папки релиза — бот запомнит его\n` +
@@ -1343,11 +1528,13 @@ async function onAdminText(m, env, cmd, rest, arg) {
       `/files — какие файлы загружены\n` +
       `/sales — последние продажи\n` +
       `/reply id текст — ответить покупателю\n` +
-      `/refund id — вернуть Stars покупателю\n` +
-      `/grant id — выдать ISL-1 вручную\n` +
-      `/broadcast — сообщение о новой версии всем, кто скачивал\n\n` +
+      `/refund id — вернуть Stars покупателю ISL-1; /refund id pl — покупателю Playback Live\n` +
+      `/grant id — выдать ISL-1 вручную; /grant id pl — выдать Playback Live\n` +
+      `/broadcast — сообщение о новой версии ISL-1 всем, кто скачивал ISL-1\n\n` +
       `<b>Цены сейчас</b>\n${priceLine(p, "ru")}\n` +
-      Object.keys(pr).map((c) => `🎟 ${escapeHtml(c)}: $${fmt(pr[c])} · ${price(env, c).stars} ⭐ · ссылка t.me/${escapeHtml(me)}?start=${escapeHtml(c)}`).join("\n"),
+      Object.keys(pr).map((c) => `🎟 ${escapeHtml(c)}: $${fmt(pr[c])} · ${price(env, c).stars} ⭐ · ссылка t.me/${escapeHtml(me)}?start=${escapeHtml(c)}`).join("\n") +
+      `\n${priceLine(plPrice(env, ""), "ru")} · страница: t.me/${escapeHtml(me)}?start=pl\n` +
+      Object.keys(plPr).map((c) => `🎟 ${escapeHtml(c)}: $${fmt(plPr[c])} · ${plPrice(env, c).stars} ⭐ · ссылка t.me/${escapeHtml(me)}?start=pl_${escapeHtml(c)}`).join("\n"),
       listsMenu());
   }
   if (cmd === "/stats") return showStats(env, chat);
@@ -1363,10 +1550,11 @@ async function onAdminText(m, env, cmd, rest, arg) {
     return send(env, chat, rows.join("\n"));
   }
   if (cmd === "/sales") {
-    const list = await env.DB.list({ prefix: "buyer:", limit: 1000 });
+    const pl = (rest[0] || "").toLowerCase() === "pl";
+    const list = await env.DB.list({ prefix: BUYER(pl ? "pl" : "isl"), limit: 1000 });
     const recs = (await Promise.all(list.keys.slice(-20).map((k) => env.DB.get(k.name)))).filter(Boolean).map((v) => JSON.parse(v));
     return send(env, chat,
-      `Покупателей: ${list.keys.length}${list.list_complete ? "" : "+"}\n` +
+      `${pl ? "Покупателей Playback Live" : "Покупателей ISL-1 (Playback Live: /sales pl)"}: ${list.keys.length}${list.list_complete ? "" : "+"}\n` +
       recs.map((r) => `${r.date.slice(0, 10)} · ${r.method} ${escapeHtml(r.amount)}${r.promo ? " · " + escapeHtml(r.promo) : ""} · ${r.username ? "@" + escapeHtml(r.username) : ""} <code>${r.user_id}</code>`).join("\n") +
       (recs.length ? "" : "пока нет"));
   }
@@ -1376,33 +1564,37 @@ async function onAdminText(m, env, cmd, rest, arg) {
     return send(env, chat, r.ok ? "Отправлено ✅" : "Не получилось отправить ❌");
   }
   if (cmd === "/refund" && rest[0]) {
-    const rec = await getPurchase(env, rest[0]);
-    if (!rec || rec.method !== "stars") return send(env, chat, "Покупка за Stars не найдена (USDT возвращайте вручную в @CryptoBot).");
+    const pr = (rest[1] || "").toLowerCase() === "pl" ? "pl" : "isl";
+    const rec = await getPurchase(env, rest[0], pr);
+    if (!rec || rec.method !== "stars") return send(env, chat, `Покупка ${pr === "pl" ? "Playback Live" : "ISL-1"} за Stars не найдена (USDT возвращайте вручную в @CryptoBot).`);
     const r = await tg(env, "refundStarPayment", { user_id: Number(rest[0]), telegram_payment_charge_id: rec.ref });
     if (r.ok) {
-      await env.DB.delete("buyer:" + rest[0]);
-      await trackRefund(env, rec.amount);
+      await env.DB.delete(BUYER(pr) + rest[0]);
+      await trackRefund(env, rec.amount, pr);
     }
-    return send(env, chat, r.ok ? "Stars возвращены ✅, доступ к /mypro снят." : "Ошибка возврата: " + escapeHtml(r.description || ""));
+    return send(env, chat, r.ok ? `Stars возвращены ✅, доступ к ${pr === "pl" ? "/myplayback" : "/mypro"} снят.` : "Ошибка возврата: " + escapeHtml(r.description || ""));
   }
   if (cmd === "/grant" && /^\d+$/.test(rest[0] || "")) {
     const uid = Number(rest[0]);
-    await completePurchase(env, { id: uid, language_code: "ru" }, uid, "manual", "grant-" + uid + "-" + Date.now(), 0);
-    return send(env, chat, "Выдано ✅");
+    const pr = (rest[1] || "").toLowerCase() === "pl" ? "pl" : "isl";
+    await completePurchase(env, { id: uid, language_code: "ru" }, uid, "manual", "grant-" + (pr === "pl" ? "pl-" : "") + uid + "-" + Date.now(), 0, "", true, pr);
+    return send(env, chat, pr === "pl" ? "Playback Live выдан ✅" : "Выдано ✅");
   }
   return send(env, chat, "Команды автора: /admin");
 }
 
 // Bot menu commands. Bump COMMANDS_REV when the list changes — the bot updates Telegram by itself on the next message.
-const COMMANDS_REV = "5";
+const COMMANDS_REV = "6";
 async function setCommands(env) {
   const out = {};
   const cmds = {
     ru: [["start", "Меню"], ["try", `Скачать ISL-1 TRY на ${TRIAL_DAYS} дней`], ["buy", "Купить ISL-1"], ["want", "Хочу бесплатно: ISL-1 за видеоотзыв"],
          ["faq", "Частые вопросы"], ["promo", "Ввести промокод"], ["mypro", "Получить мой ISL-1 ещё раз"], ["terms", "Условия покупки"],
+         ["playback", "Playback Live — фонограммы на сцене"], ["buyplayback", "Купить Playback Live"], ["myplayback", "Получить мой Playback Live ещё раз"],
          ["paysupport", "Помощь с оплатой"], ["support", "Написать автору"], ["about", "О программе и исходный код"], ["language", "Язык / Language"]],
     en: [["start", "Menu"], ["try", `Download ISL-1 TRY for ${TRIAL_DAYS} days`], ["buy", "Buy ISL-1"], ["want", "Free ISL-1 for a video review"],
          ["faq", "Frequently asked questions"], ["promo", "Enter a promo code"], ["mypro", "Get your ISL-1 again"], ["terms", "Purchase terms"],
+         ["playback", "Playback Live — backing tracks on stage"], ["buyplayback", "Buy Playback Live"], ["myplayback", "Get your Playback Live again"],
          ["paysupport", "Payment help"], ["support", "Contact the author"], ["about", "About and source code"], ["language", "Язык / Language"]],
   };
   for (const [lc, list] of Object.entries(cmds)) {
@@ -1412,9 +1604,9 @@ async function setCommands(env) {
   // The bot's profile follows the same revision.
   await tg(env, "setMyName", { name: "ISL-1 Sampler" });
   await tg(env, "setMyDescription", { language_code: "ru",
-    description: `🎛 ISL-1 — семплер, секвенсор, лупер и KAOSS-эффекты для Android от SALYCH MUSIC. Скачайте ISL-1 TRY на ${TRIAL_DAYS} дней, купите полную версию или получите её бесплатно за видеоотзыв.` });
+    description: `🎛 ISL-1 — семплер, секвенсор, лупер и KAOSS-эффекты для Android от SALYCH MUSIC. Скачайте ISL-1 TRY на ${TRIAL_DAYS} дней, купите полную версию или получите её бесплатно за видеоотзыв.\n\n🎤 Здесь же Playback Live — приложение для выступлений под фонограмму: бесплатная TRY на ${PL_MAX_SONGS} песен и полная версия.` });
   await tg(env, "setMyDescription", {
-    description: `🎛 ISL-1 — a sampler, sequencer, looper and KAOSS effects for Android by SALYCH MUSIC. Download ISL-1 TRY for ${TRIAL_DAYS} days, buy the full version or get it free for a video review.` });
+    description: `🎛 ISL-1 — a sampler, sequencer, looper and KAOSS effects for Android by SALYCH MUSIC. Download ISL-1 TRY for ${TRIAL_DAYS} days, buy the full version or get it free for a video review.\n\n🎤 Also here: Playback Live, an app for live shows with backing tracks — free TRY for ${PL_MAX_SONGS} songs and the full version.` });
   await tg(env, "setMyShortDescription", { language_code: "ru", short_description: `Лупер-семплер ISL-1 для Android от SALYCH MUSIC: ${TRIAL_DAYS} дней бесплатно, полная версия за ⭐` });
   await tg(env, "setMyShortDescription", { short_description: `ISL-1 looper sampler for Android by SALYCH MUSIC: ${TRIAL_DAYS} days free, full version for ⭐` });
   if (out.commands_ru.ok && out.commands_en.ok) await env.DB.put("cmds_rev", COMMANDS_REV);
