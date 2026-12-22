@@ -52,6 +52,10 @@ const FILES = {
   "ISL-1_Looper_EN.pdf": "isl_looper_en",
   [`Playback_Live_TRY_${PL_VERSION}.apk`]: "pl_try_apk",
   [`Playback_Live_${PL_VERSION}.apk`]: "pl_apk",
+  "Playback_Live_Install_RU.pdf": "pl_install",
+  "Playback_Live_Install_EN.pdf": "pl_install_en",
+  "Playback_Live_Manual_RU.pdf": "pl_manual_ru",
+  "Playback_Live_Manual_EN.pdf": "pl_manual_en",
   "Playback_Live_Lessons.mp4": "pl_lessons",
 };
 // Branding images (kept out of the public repo): sent to the bot once as files.
@@ -60,12 +64,12 @@ const MANUALS = ["isl_manual_ru", "isl_manual_en", "isl_looper_ru", "isl_looper_
 const KIT = {
   try: ["try_apk", "try_install", "try_install_en", ...MANUALS],
   full: ["isl_apk", "isl_install", "isl_install_en", ...MANUALS],
-  pl_try: ["pl_try_apk", "pl_lessons"],
-  pl_full: ["pl_apk", "pl_lessons"],
+  pl_try: ["pl_try_apk", "pl_install", "pl_install_en", "pl_manual_ru", "pl_manual_en", "pl_lessons"],
+  pl_full: ["pl_apk", "pl_install", "pl_install_en", "pl_manual_ru", "pl_manual_en", "pl_lessons"],
 };
 const KIT_NAME = { try: "ISL-1 TRY", full: "ISL-1", pl_try: "Playback Live TRY", pl_full: "Playback Live" };
 // How many first files of a kit must be uploaded before it can be sent (video lessons are optional).
-const KIT_REQUIRED = { try: 2, full: 2, pl_try: 1, pl_full: 1 };
+const KIT_REQUIRED = { try: 2, full: 2, pl_try: 2, pl_full: 2 };
 const isPlKit = (kind) => kind.startsWith("pl_");
 
 // ------------------------------------------------------------------ pricing
@@ -232,26 +236,42 @@ const T = {
       `⏱ Метроном с отсчётом, смена темпа и тональности без искажений, Ableton Link.\n` +
       `🔌 USB-звуковые карты, включая прямой режим для карт с 4 выходами (проверено на Traktor Audio 2).\n\n` +
       `🚀 <b>Playback Live TRY</b> — бесплатно, все функции, до ${PL_MAX_SONGS} песен, без ограничения по времени.\n` +
-      `🎬 Видеоуроки приходят вместе с приложением.\n\n` +
+      `🎁 Снимите видеоотзыв в Instagram — и получите полную версию бесплатно.\n` +
+      `📄 Вместе с приложением: инструкция по установке и руководство (PDF, RU/EN) и видеоуроки.\n\n` +
       priceLine(p, "ru") + `\nЕсть промокод? Отправьте <code>/promo КОД</code>`,
     btnPlTry: `🚀 Скачать Playback Live TRY (${PL_MAX_SONGS} песен)`,
     btnPlBuy: "⭐ Купить Playback Live",
     btnPlMy: "📦 Мой Playback Live",
-    sendingPlTry: `Отправляю Playback Live TRY 👇 Все функции, до ${PL_MAX_SONGS} песен. Видеоуроки — в том же сообщении.`,
+    sendingPlTry: `Отправляю Playback Live TRY 👇 Инструкции и руководство — на русском и английском, видеоуроки — там же. Начните с инструкции по установке.`,
     plTryAfter: `Понравилось? Полная версия без ограничения песен — кнопка ниже. Новую версию ставьте поверх: песни и настройки сохранятся.`,
     plTerms:
       `<b>Условия покупки Playback Live</b>\n\n` +
-      `• Вы покупаете файл приложения Playback Live ${PL_VERSION} для Android 10+ и видеоуроки.\n` +
+      `• Вы покупаете файл приложения Playback Live ${PL_VERSION} для Android 10+, руководства (RU/EN) и видеоуроки.\n` +
       `• Файлы приходят сюда сразу после оплаты; повторно — командой /myplayback.\n` +
       `• Перед покупкой попробуйте бесплатную Playback Live TRY: все функции, до ${PL_MAX_SONGS} песен. Обязательно проверьте свою звуковую карту.\n` +
       `• Если Playback Live не запускается на вашем устройстве, напишите в /paysupport в течение 14 дней — вернём оплату.\n` +
       `• Лицензия GNU GPL v3; исходный код: ${PL_SOURCE_URL}\n` +
       `• Бот хранит ваш Telegram id, имя и username, чтобы выдавать покупку и вести статистику; эти данные никому не передаются.\n` +
       `• Продавец: Salavat (SALYCH MUSIC).`,
-    plInvoiceDesc: `Playback Live ${PL_VERSION}: фонограммы на сцене — стемы по выходам карты, клик в наушники, переходы по тактам, локаторы, варпинг, Ableton Link. APK для Android 10+ и видеоуроки.`,
-    plThanks: "Спасибо за покупку! 🎉 Вот ваш Playback Live 👇 Это отдельное от TRY приложение: песни нужно добавить заново.",
+    plInvoiceDesc: `Playback Live ${PL_VERSION}: фонограммы на сцене — стемы по выходам карты, клик в наушники, переходы по тактам, локаторы, варпинг, Ableton Link. APK для Android 10+, руководства и видеоуроки.`,
+    plThanks: "Спасибо за покупку! 🎉 Вот ваш Playback Live 👇 Начните с инструкции по установке. Это отдельное от TRY приложение: песни нужно добавить заново.",
     plAlreadyBought: "У вас уже есть Playback Live — отправляю файлы ещё раз 👇",
     plNoPurchase: "Покупок Playback Live на этом аккаунте не найдено. Купить: /buyplayback",
+    btnPlWant: "🎁 Хочу Playback Live бесплатно!",
+    btnPlAbout: "ℹ️ О Playback Live",
+    plWantTitle: "🎤 <b>Playback Live</b>\n",
+    plWantHave: "У вас уже есть Playback Live — отправить файлы ещё раз: /myplayback",
+    plBtnRedeem: "🎁 Получить Playback Live",
+    plReviewApprovedHead: "🎤 <b>Playback Live</b>\n",
+    plReviewThanks: "🎉 Промокод принят! Вот ваш Playback Live 👇 Начните с инструкции по установке. Файлы всегда здесь — /myplayback",
+    plTryOffer:
+      `🎤 <b>Playback Live TRY</b>: все функции, до ${PL_MAX_SONGS} песен, без ограничения по времени. Проверьте свою звуковую карту — в PDF «Install» есть раздел о подключении.\n\n` +
+      `🎁 <b>Полная версия бесплатно!</b> Запишите видеоотзыв о Playback Live в Instagram и отметьте <b>${INSTAGRAM}</b> — в кадре приложение или запись с экрана. Затем нажмите кнопку ниже 👇`,
+    plAbout:
+      `<b>Playback Live ${PL_VERSION}</b> · © 2026 Salavat (SALYCH MUSIC)\n` +
+      `Свободная программа: GNU GPL v3 или новее. Исходный код:\n${PL_SOURCE_URL}\n\n` +
+      `Использует Ableton Link (GPL), Signalsmith Stretch (MIT). Ableton Link — товарный знак Ableton AG; Playback Live не связан с Ableton.`,
+    plFaqTitle: "❓ <b>Playback Live: частые вопросы</b>\nВыберите тему — или напишите вопрос своими словами.",
   },
   en: {
     welcome: (p) =>
@@ -343,26 +363,42 @@ const T = {
       `⏱ Metronome with count-in, tempo and key change without artifacts, Ableton Link.\n` +
       `🔌 USB audio interfaces, including a direct mode for 4-output cards (tested with Traktor Audio 2).\n\n` +
       `🚀 <b>Playback Live TRY</b> — free, all features, up to ${PL_MAX_SONGS} songs, no time limit.\n` +
-      `🎬 Video lessons come with the app.\n\n` +
+      `🎁 Post a video review on Instagram and get the full version for free.\n` +
+      `📄 Comes with an install guide and a user guide (PDF, EN/RU) and video lessons.\n\n` +
       priceLine(p, "en") + `\nHave a promo code? Send <code>/promo CODE</code>`,
     btnPlTry: `🚀 Download Playback Live TRY (${PL_MAX_SONGS} songs)`,
     btnPlBuy: "⭐ Buy Playback Live",
     btnPlMy: "📦 My Playback Live",
-    sendingPlTry: `Here is Playback Live TRY 👇 All features, up to ${PL_MAX_SONGS} songs. The video lessons are in the same message.`,
+    sendingPlTry: `Here is Playback Live TRY 👇 The install guide and user guide are included in English and Russian, plus video lessons. Start with the install guide.`,
     plTryAfter: `Like it? The full version has no song limit — tap the button below. Install new versions over the old one: songs and settings are kept.`,
     plTerms:
       `<b>Playback Live purchase terms</b>\n\n` +
-      `• You are buying the Playback Live ${PL_VERSION} app file for Android 10+ and the video lessons.\n` +
+      `• You are buying the Playback Live ${PL_VERSION} app file for Android 10+, the guides (EN/RU) and the video lessons.\n` +
       `• The files arrive here right after payment; get them again any time with /myplayback.\n` +
       `• Please try the free Playback Live TRY first: all features, up to ${PL_MAX_SONGS} songs. Be sure to check your audio interface.\n` +
       `• If Playback Live does not run on your device, contact /paysupport within 14 days for a refund.\n` +
       `• Licensed under the GNU GPL v3; source code: ${PL_SOURCE_URL}\n` +
       `• The bot stores your Telegram id, name and username to deliver your purchase and keep statistics; they are not shared with anyone.\n` +
       `• Seller: Salavat (SALYCH MUSIC).`,
-    plInvoiceDesc: `Playback Live ${PL_VERSION}: backing tracks on stage — stems to card outputs, click to headphones, bar-quantized jumps, locators, warping, Ableton Link. APK for Android 10+ and video lessons.`,
-    plThanks: "Thank you for your purchase! 🎉 Here is your Playback Live 👇 It is a separate app from TRY — add your songs again.",
+    plInvoiceDesc: `Playback Live ${PL_VERSION}: backing tracks on stage — stems to card outputs, click to headphones, bar-quantized jumps, locators, warping, Ableton Link. APK for Android 10+, guides and video lessons.`,
+    plThanks: "Thank you for your purchase! 🎉 Here is your Playback Live 👇 Start with the install guide. It is a separate app from TRY — add your songs again.",
     plAlreadyBought: "You already own Playback Live — sending the files again 👇",
     plNoPurchase: "No Playback Live purchase found for this account. Buy: /buyplayback",
+    btnPlWant: "🎁 Free Playback Live!",
+    btnPlAbout: "ℹ️ About Playback Live",
+    plWantTitle: "🎤 <b>Playback Live</b>\n",
+    plWantHave: "You already have Playback Live — get the files again: /myplayback",
+    plBtnRedeem: "🎁 Get Playback Live",
+    plReviewApprovedHead: "🎤 <b>Playback Live</b>\n",
+    plReviewThanks: "🎉 Code accepted! Here is your Playback Live 👇 Start with the install guide. Files are always here: /myplayback",
+    plTryOffer:
+      `🎤 <b>Playback Live TRY</b>: all features, up to ${PL_MAX_SONGS} songs, no time limit. Check your audio interface — the “Install” PDF has a section on connecting it.\n\n` +
+      `🎁 <b>Get the full version for free!</b> Post a video review of Playback Live on Instagram and tag <b>${INSTAGRAM}</b> — the app in frame or a screen recording. Then tap the button below 👇`,
+    plAbout:
+      `<b>Playback Live ${PL_VERSION}</b> · © 2026 Salavat (SALYCH MUSIC)\n` +
+      `Free software: GNU GPL v3 or later. Source code:\n${PL_SOURCE_URL}\n\n` +
+      `Uses Ableton Link (GPL) and Signalsmith Stretch (MIT). Ableton Link is a trademark of Ableton AG; Playback Live is not affiliated with Ableton.`,
+    plFaqTitle: "❓ <b>Playback Live: FAQ</b>\nPick a topic — or just type your question.",
   },
 };
 
@@ -584,10 +620,73 @@ const FAQ_GREETING = /^(привет\w*|здравствуй\w*|добр\w* (д�
 // JS \w and \b know only Latin letters: let \w also match Cyrillic, and treat ё as е.
 const faqRe = (re) => new RegExp(re.source.replace(/\\w/g, "[\\wа-яё]").replace(/ё/g, "е"), "g");
 
+// Playback Live topics: answered from its own FAQ menu and matched in free text by Playback-specific words.
+const PL_FAQ = [
+  {
+    id: "plinstall", pl: true,
+    kw: /playback\w*.*(установ|install)|(установ|install)\w*.*playback|плейбек\w*.*установ/,
+    q: { ru: "Как установить Playback Live?", en: "How do I install Playback Live?" },
+    a: {
+      ru: "📲 <b>Установка Playback Live</b>\n1. Коснитесь APK в этом чате: TRY — кнопка «🚀 Скачать Playback Live TRY», полная версия — после оплаты или по /myplayback.\n" +
+          "2. Android попросит разрешить установку из Telegram — разрешите.\n3. «Установить» → «Открыть».\n\n" +
+          "Если Google Play Защита предупредит: «Подробнее» → «Всё равно установить». Пошагово — в PDF «Playback_Live_Install».",
+      en: "📲 <b>Installing Playback Live</b>\n1. Tap the APK in this chat: TRY — the “🚀 Download Playback Live TRY” button, full version — after payment or via /myplayback.\n" +
+          "2. Android asks to allow installs from Telegram — allow it.\n3. “Install” → “Open”.\n\n" +
+          "If Google Play Protect warns: “More details” → “Install anyway”. Step by step — in the “Playback_Live_Install” PDF.",
+    },
+  },
+  {
+    id: "plcard", pl: true,
+    kw: /звуков\w* карт|аудио ?интерфейс|audio interface|sound card|traktor|focusrite|behringer|\busb\b|otg|выход\w* 3|наушник\w*.*клик|клик.*наушник|прям\w* usb|direct usb/,
+    q: { ru: "Какие звуковые карты подходят?", en: "Which audio interfaces work?" },
+    a: {
+      ru: "🔌 Playback Live работает с USB-картами, которые Android видит как аудиоустройство (class compliant), через переходник USB-C (OTG). Без карты звук идёт в динамик или наушники телефона.\n\n" +
+          "Проверено на <b>Traktor Audio 2 MK2</b> в режиме «Прямой USB»: мастер на 1-2, наушники на 3-4. Если у вас 4 выхода и звук с 3-4 слышен и на 1-2 — в настройках выберите <b>Режим каналов карты → Прямой USB</b>.\n\n" +
+          "Лучший способ проверить свою карту — бесплатная Playback Live TRY и кнопка «Тест выходов» в настройках.",
+      en: "🔌 Playback Live works with USB interfaces Android sees as audio devices (class compliant), through a USB-C (OTG) adapter. Without an interface the sound goes to the phone speaker or headphones.\n\n" +
+          "Tested with <b>Traktor Audio 2 MK2</b> in “Direct USB” mode: master on 1-2, headphones on 3-4. If you have 4 outputs and the sound of 3-4 is also heard on 1-2, choose <b>Card channel mode → Direct USB</b> in the settings.\n\n" +
+          "The best way to check your interface is the free Playback Live TRY and the “Output test” button in the settings.",
+    },
+  },
+  {
+    id: "pltry", pl: true,
+    kw: /5 песен|пять песен|5 songs|five songs|playback\w* try|огранич\w*.*пес|song limit/,
+    q: { ru: "Чем TRY отличается от полной?", en: "TRY vs the full version?" },
+    a: (p) => ({
+      ru: `🚀 В <b>Playback Live TRY</b> работают все функции, срок не ограничен, но можно добавить не больше <b>${PL_MAX_SONGS} песен</b>. Полная версия — без ограничений, $${p.usd} · ${p.stars} ⭐: /buyplayback\n\n` +
+          "TRY и полная — разные приложения, их можно поставить рядом. Песни из TRY в полную версию нужно добавить заново.",
+      en: `🚀 <b>Playback Live TRY</b> has every feature and no time limit, but up to <b>${PL_MAX_SONGS} songs</b>. The full version has no limits, $${p.usd} · ${p.stars} ⭐: /buyplayback\n\n` +
+          "TRY and the full version are separate apps and can be installed side by side. Songs from TRY must be added again in the full version.",
+    }),
+  },
+  {
+    id: "plclicks", pl: true,
+    kw: /щелч|треск|заика|пропуск\w* звук|dropout|click\w* and|crackl|glitch|буфер|buffer|latency|задержк/,
+    q: { ru: "Щелчки и пропуски звука", en: "Clicks and dropouts" },
+    a: {
+      ru: "🎧 Увеличьте <b>Буфер</b> в настройках (80 или 160 мс). Блок «Надёжность звука» считает сбои, а кнопка «Отчёт о карте» соберёт данные о карте и телефоне — пришлите файл через /support.\n\nПеред концертом включите «Не беспокоить» и закройте лишние приложения.",
+      en: "🎧 Increase the <b>Buffer</b> in the settings (80 or 160 ms). The “Audio reliability” block counts dropouts, and “Card report” collects data about the interface and the phone — send the file via /support.\n\nBefore a show turn on Do Not Disturb and close other apps.",
+    },
+  },
+  {
+    id: "plupdate", pl: true,
+    kw: /playback\w*.*(обнов|update|верси)|(обнов|update)\w*.*playback/,
+    q: { ru: "Как обновить Playback Live?", en: "How do I update Playback Live?" },
+    a: {
+      ru: "🔄 Откройте новый APK и нажмите «Обновить» — поверх старой версии. Песни, плейлисты и настройки сохранятся. Не удаляйте приложение перед обновлением: Android сотрёт его данные. Файлы всегда здесь: /myplayback",
+      en: "🔄 Open the new APK and tap “Update” — over the old version. Songs, playlists and settings are kept. Do not uninstall before updating: Android erases the app data. Files are always here: /myplayback",
+    },
+  },
+];
+
+function plFaqMenu(t, lc) {
+  return kb([...PL_FAQ.map((f) => [{ text: f.q[lc], callback_data: "plfaq:" + f.id }]), [{ text: t.btnAsk, callback_data: "askhow" }], [{ text: t.btnPl, callback_data: "pl" }]]);
+}
+
 function faqMatch(text) {
   const s = text.toLowerCase().replace(/ё/g, "е");
   let best = null, bestScore = 0;
-  for (const f of FAQ) {
+  for (const f of [...FAQ, ...PL_FAQ]) {
     const re = faqRe(f.kw);
     const score = (s.match(re) || []).length;
     if (score > bestScore) { best = f; bestScore = score; }
@@ -596,8 +695,9 @@ function faqMatch(text) {
 }
 
 function faqAnswer(env, f, lc, code = "") {
+  if (typeof f.a === "function") return f.a(f.pl ? plPrice(env, code) : price(env, code))[lc];
   const a = f.a[lc];
-  return typeof a === "function" ? a(price(env, code)) : a;
+  return typeof a === "function" ? a(f.pl ? plPrice(env, code) : price(env, code)) : a;
 }
 
 function faqMenu(t, lc) {
@@ -614,7 +714,8 @@ async function onFreeText(env, m, t, text) {
   if (f) {
     return send(env, chat, faqAnswer(env, f, lc) + "\n\n" + t.faqHelped, kb([
       [{ text: t.btnAskAuthor, callback_data: "ask" }],
-      [{ text: t.btnFaq, callback_data: "faq" }, { text: t.btnMenu, callback_data: "menu" }],
+      f.pl ? [{ text: t.btnFaq, callback_data: "plfaq" }, { text: t.btnPl, callback_data: "pl" }]
+           : [{ text: t.btnFaq, callback_data: "faq" }, { text: t.btnMenu, callback_data: "menu" }],
     ]));
   }
   return send(env, chat, t.faqNoMatch, kb([
@@ -776,9 +877,9 @@ async function trackTry(env, user, pr = "isl") {
   await saveStats(env, s);
 }
 
-async function trackReview(env) {
+async function trackReview(env, pr = "isl") {
   const s = await getStats(env);
-  bump(s, (b) => { b.reviewN = (b.reviewN || 0) + 1; });
+  bump(s, pr === "pl" ? (b) => { b.plReviewN = plGet(b, "plReviewN") + 1; } : (b) => { b.reviewN = (b.reviewN || 0) + 1; });
   await saveStats(env, s);
 }
 
@@ -823,7 +924,7 @@ function statsBlock(env, b) {
 
 function plStatsLines(b, rate) {
   const net = plGet(b, "plStarsSum") - plGet(b, "plRefundStars");
-  return `🎤 Playback Live — TRY: <b>${plGet(b, "plTryDl")}</b> · людей: ${plGet(b, "plTryUsers")} · ` +
+  return `🎤 Playback Live — TRY: <b>${plGet(b, "plTryDl")}</b> · людей: ${plGet(b, "plTryUsers")} · за отзыв: ${plGet(b, "plReviewN")} · ` +
     `продаж: <b>${plGet(b, "plStarsN") + plGet(b, "plUsdtN")}</b>` + (plGet(b, "plManualN") ? ` · вручную: ${plGet(b, "plManualN")}` : "") +
     ` · ⭐ ${net}` + (plGet(b, "plRefundN") ? ` (возвратов ${plGet(b, "plRefundN")})` : "") + ` · USDT ${money(plGet(b, "plUsdtSum"))} · ≈ $${money(net * rate + plGet(b, "plUsdtSum"))}\n`;
 }
@@ -838,11 +939,12 @@ async function showStats(env, chat) {
   const buyers = (await listKeys(env, "buyer:")).length;
   const plTry = (await listKeys(env, "pltry:")).length;
   const plBuyers = (await listKeys(env, "plbuyer:")).length;
+  const plReviewers = (await listKeys(env, "plreviewer:")).length;
   return send(env, chat,
     `📊 <b>Статистика ISL-1</b>\n\n<b>За всё время</b>\n${statsBlock(env, s.total)}\n\n` +
     `<b>За ${MONTHS_RU[Number(mm) - 1]}</b>\n${statsBlock(env, cur)}\n\n` +
     `👥 Контакты ISL-1: скачали TRY — ${tryContacts}, за отзыв — ${reviewers}, купили — ${buyers}.\n` +
-    `🎤 Playback Live: скачали TRY — ${plTry}, купили — ${plBuyers}. Списки: /list, таблицы: /contacts\n` +
+    `🎤 Playback Live: скачали TRY — ${plTry}, за отзыв — ${plReviewers}, купили — ${plBuyers}. Списки: /list, таблицы: /contacts\n` +
     `<i>Stars в долларах — примерно, по курсу вывода ~$${Number(env.STAR_PAYOUT_USD) || STAR_PAYOUT_USD} за ⭐; Stars можно вывести через 21 день после оплаты.</i>`);
 }
 
@@ -871,6 +973,8 @@ const LISTS = {
          cols: ["user_id", "username", "first_name", "last_name", "language", "date", "method", "amount", "promo", "ref"] },
   pltry: { prefix: "pltry:", title: "🎤 Скачали Playback Live TRY", file: "Playback_Live_TRY", date: "last_date",
            cols: ["user_id", "username", "first_name", "last_name", "language", "first_date", "last_date", "downloads"] },
+  plreview: { prefix: "plreviewer:", title: "🎤 Playback Live за отзыв", file: "Playback_Live_review", date: "date",
+              cols: ["user_id", "username", "first_name", "last_name", "language", "date", "instagram", "code"] },
   plbuy: { prefix: "plbuyer:", title: "🎤 Купили Playback Live", file: "Playback_Live_buyers", date: "date",
            cols: ["user_id", "username", "first_name", "last_name", "language", "date", "method", "amount", "promo", "ref"] },
 };
@@ -913,6 +1017,7 @@ function listsMenu() {
     [{ text: LISTS.review.title, callback_data: "adm:review" }],
     [{ text: LISTS.buy.title, callback_data: "adm:buy" }],
     [{ text: LISTS.pltry.title, callback_data: "adm:pltry" }],
+    [{ text: LISTS.plreview.title, callback_data: "adm:plreview" }],
     [{ text: LISTS.plbuy.title, callback_data: "adm:plbuy" }],
     [{ text: "📬 Заявки на отзыв", callback_data: "adm:req" }],
   ]);
@@ -1020,104 +1125,121 @@ const parseInstagram = (text) => {
   return /^[A-Za-z0-9._]{1,30}$/.test(s) ? s.toLowerCase() : "";
 };
 const normCode = (s) => String(s || "").trim().toUpperCase();
-const isReviewCode = (s) => /^ISL-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(normCode(s));
+// Review flow for both apps. ISL-1: "ig:", "req:", "reviewer:", codes ISL-XXXX-XXXX.
+// Playback Live: "plig:", "plreq:", "plreviewer:", codes PLL-XXXX-XXXX. Codes of both live under "code:<CODE>".
+const RV = {
+  isl: { ig: "ig:", req: "req:", rev: "reviewer:", pre: "ISL", name: "ISL-1", ok: "rv_ok", no: "rv_no", redeem: "redeem", kit: "full" },
+  pl: { ig: "plig:", req: "plreq:", rev: "plreviewer:", pre: "PLL", name: "Playback Live", ok: "plrv_ok", no: "plrv_no", redeem: "plredeem", kit: "pl_full" },
+};
+const isReviewCode = (s) => /^(ISL|PLL)-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(normCode(s));
+const codeProduct = (s) => (normCode(s).startsWith("PLL-") ? "pl" : "isl");
 
-function newCode() {
+function newCode(pr = "isl") {
   const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";   // no 0/O, 1/I
   const b = crypto.getRandomValues(new Uint8Array(8));
   const p = [...b].map((x) => abc[x % abc.length]).join("");
-  return `ISL-${p.slice(0, 4)}-${p.slice(4)}`;
+  return `${RV[pr].pre}-${p.slice(0, 4)}-${p.slice(4)}`;
 }
 
-const hasFull = async (env, id) => !!((await getPurchase(env, id)) || (await env.DB.get("reviewer:" + id)));
+const hasFull = async (env, id, pr = "isl") => !!((await getPurchase(env, id, pr)) || (await env.DB.get(RV[pr].rev + id)));
 
-async function getRequest(env, id) {
-  return JSON.parse((await env.DB.get("req:" + id)) || "null");
+async function getRequest(env, id, pr = "isl") {
+  return JSON.parse((await env.DB.get(RV[pr].req + id)) || "null");
 }
 
-async function wantFree(env, user, chat, t) {
-  if (await hasFull(env, user.id)) return send(env, chat, t.wantHave);
-  const r = await getRequest(env, user.id);
+async function wantFree(env, user, chat, t, pr = "isl") {
+  const v = RV[pr];
+  if (await hasFull(env, user.id, pr)) return send(env, chat, pr === "pl" ? t.plWantHave : t.wantHave);
+  const r = await getRequest(env, user.id, pr);
   if (r && r.status === "pending") return send(env, chat, t.wantPending);
-  if (r && r.status === "approved") return send(env, chat, t.wantApproved(r.code), kb([[{ text: t.btnRedeem, callback_data: "redeem:" + r.code }]]));
-  await env.DB.put("ig:" + user.id, "1", { expirationTtl: 3600 });
-  return send(env, chat, t.wantAsk);
+  if (r && r.status === "approved") return send(env, chat, t.wantApproved(r.code), kb([[{ text: pr === "pl" ? t.plBtnRedeem : t.btnRedeem, callback_data: v.redeem + ":" + r.code }]]));
+  // only one Instagram question at a time: answering it goes to the app asked last
+  await env.DB.delete(RV[pr === "pl" ? "isl" : "pl"].ig + user.id);
+  await env.DB.put(v.ig + user.id, "1", { expirationTtl: 3600 });
+  return send(env, chat, (pr === "pl" ? t.plWantTitle : "") + t.wantAsk);
 }
 
-function requestCard(r) {
+function requestCard(r, pr = "isl") {
+  const v = RV[pr];
   const who = r.username ? "@" + escapeHtml(r.username) : escapeHtml(r.first_name || "без имени");
   return {
-    text: `🎁 <b>Заявка на ISL-1 за отзыв</b>\nTelegram: ${who} (<code>${r.user_id}</code>)\nInstagram: <a href="https://instagram.com/${r.instagram}">@${r.instagram}</a>\nДата: ${r.date.slice(0, 10)}`,
-    keyboard: kb([[{ text: "✅ Одобрить", callback_data: "rv_ok:" + r.user_id }, { text: "❌ Отклонить", callback_data: "rv_no:" + r.user_id }]]),
+    text: `🎁 <b>Заявка на ${v.name} за отзыв</b>\nTelegram: ${who} (<code>${r.user_id}</code>)\nInstagram: <a href="https://instagram.com/${r.instagram}">@${r.instagram}</a>\nДата: ${r.date.slice(0, 10)}`,
+    keyboard: kb([[{ text: "✅ Одобрить", callback_data: v.ok + ":" + r.user_id }, { text: "❌ Отклонить", callback_data: v.no + ":" + r.user_id }]]),
   };
 }
 
-async function onInstagram(env, m, t, text) {
+async function onInstagram(env, m, t, text, pr = "isl") {
+  const v = RV[pr];
   const ig = parseInstagram(text);
   if (!ig) return send(env, m.chat.id, t.igBad);
-  await env.DB.delete("ig:" + m.from.id);
+  await env.DB.delete(v.ig + m.from.id);
   const r = { ...contactOf(m.from), chat: m.chat.id, instagram: ig, status: "pending", date: new Date(Date.now()).toISOString() };
-  await env.DB.put("req:" + m.from.id, JSON.stringify(r));
+  await env.DB.put(v.req + m.from.id, JSON.stringify(r));
   await send(env, m.chat.id, t.wantSent(ig));
   const a = await adminChat(env);
   if (a) {
-    const c = requestCard(r);
+    const c = requestCard(r, pr);
     await send(env, a, c.text, c.keyboard);
   }
 }
 
-/** /requests — all requests waiting for a decision. */
+/** /requests — all requests waiting for a decision (both apps). */
 async function showRequests(env, chat) {
   const rows = [];
-  for (const k of await listKeys(env, "req:")) {
-    const r = JSON.parse((await env.DB.get(k)) || "null");
-    if (r && r.status === "pending") rows.push(r);
+  for (const pr of ["isl", "pl"]) {
+    for (const k of await listKeys(env, RV[pr].req)) {
+      const r = JSON.parse((await env.DB.get(k)) || "null");
+      if (r && r.status === "pending") rows.push([r, pr]);
+    }
   }
   if (!rows.length) return send(env, chat, "Активных заявок нет ✅");
   await send(env, chat, `📬 Активных заявок: <b>${rows.length}</b>`);
-  for (const r of rows.slice(0, 10)) {
-    const c = requestCard(r);
+  for (const [r, pr] of rows.slice(0, 10)) {
+    const c = requestCard(r, pr);
     await send(env, chat, c.text, c.keyboard);
   }
 }
 
-async function decideRequest(env, q, approve, uid) {
+async function decideRequest(env, q, approve, uid, pr = "isl") {
+  const v = RV[pr];
   const chat = q.message ? q.message.chat.id : q.from.id;
-  const r = await getRequest(env, uid);
+  const r = await getRequest(env, uid, pr);
   if (!r || r.status !== "pending") return send(env, chat, "Заявка уже обработана.");
   const t = T[lang({ language_code: r.language })];
   if (q.message) await tg(env, "editMessageReplyMarkup", { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } });
   if (!approve) {
     r.status = "rejected";
-    await env.DB.put("req:" + uid, JSON.stringify(r));
+    await env.DB.put(v.req + uid, JSON.stringify(r));
     await send(env, r.chat, t.reviewRejected);
-    return send(env, chat, `❌ Заявка @${r.instagram} отклонена.`);
+    return send(env, chat, `❌ Заявка ${v.name} @${r.instagram} отклонена.`);
   }
   r.status = "approved";
-  r.code = newCode();
-  await env.DB.put("code:" + r.code, JSON.stringify({ for_user: r.user_id, instagram: r.instagram, used_by: 0, date: new Date(Date.now()).toISOString() }));
-  await env.DB.put("req:" + uid, JSON.stringify(r));
-  await send(env, r.chat, t.reviewApproved(r.code), kb([[{ text: t.btnRedeem, callback_data: "redeem:" + r.code }]]));
-  return send(env, chat, `✅ Заявка @${r.instagram} одобрена, промокод <code>${r.code}</code> отправлен.`);
+  r.code = newCode(pr);
+  await env.DB.put("code:" + r.code, JSON.stringify({ for_user: r.user_id, instagram: r.instagram, used_by: 0, date: new Date(Date.now()).toISOString(), product: pr }));
+  await env.DB.put(v.req + uid, JSON.stringify(r));
+  await send(env, r.chat, (pr === "pl" ? t.plReviewApprovedHead : "") + t.reviewApproved(r.code), kb([[{ text: pr === "pl" ? t.plBtnRedeem : t.btnRedeem, callback_data: v.redeem + ":" + r.code }]]));
+  return send(env, chat, `✅ Заявка ${v.name} @${r.instagram} одобрена, промокод <code>${r.code}</code> отправлен.`);
 }
 
 async function redeemCode(env, user, chat, t, raw) {
   const code = normCode(raw);
+  const pr = codeProduct(code);
+  const v = RV[pr];
   const rec = JSON.parse((await env.DB.get("code:" + code)) || "null");
   if (!rec) return send(env, chat, t.promoBad);
   if (rec.used_by) {
     if (rec.used_by !== user.id) return send(env, chat, t.codeUsed);
-    return myPro(env, user, chat, t);
+    return pr === "pl" ? myPl(env, user, chat, t) : myPro(env, user, chat, t);
   }
   rec.used_by = user.id;
   rec.used_date = new Date(Date.now()).toISOString();
   await env.DB.put("code:" + code, JSON.stringify(rec));
-  await env.DB.put("reviewer:" + user.id, JSON.stringify({ ...contactOf(user), date: rec.used_date, instagram: rec.instagram, code }));
-  await trackReview(env);
-  await send(env, chat, t.reviewThanks);
-  if (await sendKit(env, chat, "full", t)) await trackProDownload(env, user);
+  await env.DB.put(v.rev + user.id, JSON.stringify({ ...contactOf(user), date: rec.used_date, instagram: rec.instagram, code }));
+  await trackReview(env, pr);
+  await send(env, chat, pr === "pl" ? t.plReviewThanks : t.reviewThanks);
+  if (await sendKit(env, chat, v.kit, t)) await trackProDownload(env, user, pr);
   const a = await adminChat(env);
-  if (a) await send(env, a, `🎁 Промокод <code>${code}</code> использован: ${user.username ? "@" + escapeHtml(user.username) : escapeHtml(user.first_name || "")} (<code>${user.id}</code>), Instagram @${rec.instagram}`);
+  if (a) await send(env, a, `🎁 Промокод ${v.name} <code>${code}</code> использован: ${user.username ? "@" + escapeHtml(user.username) : escapeHtml(user.first_name || "")} (<code>${user.id}</code>), Instagram @${rec.instagram}`);
 }
 
 // ------------------------------------------------------------------ Crypto Pay (USDT)
@@ -1213,6 +1335,7 @@ async function onText(m, env) {
       if (arg === "pl" || arg === "playback") return plWelcome(env, chat, t, "");
       if (arg === "pltry") return sendPlTry(env, chat, t, m.from);
       if (arg === "plbuy") return showPlTerms(env, chat, t, "");
+      if (arg === "plwant") return wantFree(env, m.from, chat, t, "pl");
       if (arg && arg.startsWith("pl_") && isPromo(env, arg.slice(3), "pl")) return applyPlPromo(env, chat, t, arg.slice(3));
       if (isReviewCode(arg)) return redeemCode(env, m.from, chat, t, arg);
       if (arg && isPromo(env, arg)) return applyPromo(env, chat, t, arg);
@@ -1244,6 +1367,8 @@ async function onText(m, env) {
       return showPlTerms(env, chat, t, arg && isPromo(env, arg, "pl") ? arg : "");
     case "/myplayback":
       return myPl(env, m.from, chat, t);
+    case "/wantplayback":
+      return wantFree(env, m.from, chat, t, "pl");
     case "/mypro":
       return myPro(env, m.from, chat, t);
     case "/about":
@@ -1261,6 +1386,7 @@ async function onText(m, env) {
       return forwardToAdmin(env, m.from, chat, cmd, arg, t);
   }
   if (!cmd.startsWith("/") && (await env.DB.get("ig:" + m.from.id))) return onInstagram(env, m, t, text);
+  if (!cmd.startsWith("/") && (await env.DB.get("plig:" + m.from.id))) return onInstagram(env, m, t, text, "pl");
   if (await isAdmin(env, m.from.id)) return onAdminText(m, env, cmd, rest, arg);
   if (cmd.startsWith("/")) return welcome(env, chat, t, "");
   return onFreeText(env, m, t, text);
@@ -1295,7 +1421,10 @@ function plMenu(t, code) {
   return kb([
     [{ text: t.btnPlTry, callback_data: "pltry" }],
     [{ text: t.btnPlBuy, callback_data: "plbuy" + codeSuffix(code) }],
-    [{ text: t.btnPlMy, callback_data: "plmy" }, { text: t.btnMenu, callback_data: "menu" }],
+    [{ text: t.btnPlWant, callback_data: "plwant" }],
+    [{ text: t.btnPlMy, callback_data: "plmy" }, { text: t.btnPlAbout, callback_data: "plabout" }],
+    [{ text: t.btnFaq, callback_data: "plfaq" }, { text: t.btnSupport, callback_data: "support" }],
+    [{ text: t.btnMenu, callback_data: "menu" }],
   ]);
 }
 
@@ -1308,7 +1437,7 @@ async function sendPlTry(env, chat, t, user) {
   if (ids[0]) await send(env, chat, t.sendingPlTry);
   if (await sendKit(env, chat, "pl_try", t)) {
     await trackTry(env, user, "pl");
-    await send(env, chat, t.plTryAfter, kb([[{ text: t.btnPlBuy, callback_data: "plbuy" }]]));
+    await send(env, chat, t.plTryOffer, kb([[{ text: t.btnPlWant, callback_data: "plwant" }], [{ text: t.btnPlBuy, callback_data: "plbuy" }]]));
   }
 }
 
@@ -1326,7 +1455,7 @@ async function applyPlPromo(env, chat, t, code) {
 }
 
 async function myPl(env, user, chat, t) {
-  if (!(await getPurchase(env, user.id, "pl"))) return send(env, chat, t.plNoPurchase);
+  if (!(await hasFull(env, user.id, "pl"))) return send(env, chat, t.plNoPurchase);
   await send(env, chat, t.plAlreadyBought);
   if (await sendKit(env, chat, "pl_full", t)) await trackProDownload(env, user, "pl");
 }
@@ -1363,10 +1492,11 @@ async function onCallback(q, env) {
   }
   if (d === "try" || d === "free") return sendTry(env, chat, t, q.from);
   if (d === "want") return wantFree(env, q.from, chat, t);
-  if (d === "redeem") return redeemCode(env, q.from, chat, t, code);
-  if ((d === "rv_ok" || d === "rv_no" || d === "adm" || d === "bc") && !(await isAdmin(env, q.from.id))) return;
+  if (d === "redeem" || d === "plredeem") return redeemCode(env, q.from, chat, t, code);
+  if (["rv_ok", "rv_no", "plrv_ok", "plrv_no", "adm", "bc"].includes(d) && !(await isAdmin(env, q.from.id))) return;
   if (d === "bc") return newsSend(env, chat);
   if (d === "rv_ok" || d === "rv_no") return decideRequest(env, q, d === "rv_ok", code);
+  if (d === "plrv_ok" || d === "plrv_no") return decideRequest(env, q, d === "plrv_ok", code, "pl");
   if (d === "adm") return code === "req" ? showRequests(env, chat) : showList(env, chat, code);
   if (d === "buy") return showTerms(env, chat, t, code);
   if (d === "mypro") return myPro(env, q.from, chat, t);
@@ -1377,6 +1507,13 @@ async function onCallback(q, env) {
   if (d === "pltry") return sendPlTry(env, chat, t, q.from);
   if (d === "plbuy") return showPlTerms(env, chat, t, code);
   if (d === "plmy") return myPl(env, q.from, chat, t);
+  if (d === "plwant") return wantFree(env, q.from, chat, t, "pl");
+  if (d === "plabout") return send(env, chat, t.plAbout, kb([[{ text: t.btnPl, callback_data: "pl" }]]));
+  if (d === "plfaq") {
+    const f = code && PL_FAQ.find((x) => x.id === code);
+    if (!f) return send(env, chat, t.plFaqTitle, plFaqMenu(t, lang(q.from)));
+    return send(env, chat, faqAnswer(env, f, lang(q.from)), kb([[{ text: t.btnFaq, callback_data: "plfaq" }, { text: t.btnPl, callback_data: "pl" }]]));
+  }
   if (d === "faq" && !code) return send(env, chat, t.faqTitle, faqMenu(t, lang(q.from)));
   if (d === "faq") {
     const f = FAQ.find((x) => x.id === code);
@@ -1584,17 +1721,17 @@ async function onAdminText(m, env, cmd, rest, arg) {
 }
 
 // Bot menu commands. Bump COMMANDS_REV when the list changes — the bot updates Telegram by itself on the next message.
-const COMMANDS_REV = "6";
+const COMMANDS_REV = "7";
 async function setCommands(env) {
   const out = {};
   const cmds = {
     ru: [["start", "Меню"], ["try", `Скачать ISL-1 TRY на ${TRIAL_DAYS} дней`], ["buy", "Купить ISL-1"], ["want", "Хочу бесплатно: ISL-1 за видеоотзыв"],
          ["faq", "Частые вопросы"], ["promo", "Ввести промокод"], ["mypro", "Получить мой ISL-1 ещё раз"], ["terms", "Условия покупки"],
-         ["playback", "Playback Live — фонограммы на сцене"], ["buyplayback", "Купить Playback Live"], ["myplayback", "Получить мой Playback Live ещё раз"],
+         ["playback", "Playback Live — фонограммы на сцене"], ["buyplayback", "Купить Playback Live"], ["wantplayback", "Playback Live за видеоотзыв"], ["myplayback", "Получить мой Playback Live ещё раз"],
          ["paysupport", "Помощь с оплатой"], ["support", "Написать автору"], ["about", "О программе и исходный код"], ["language", "Язык / Language"]],
     en: [["start", "Menu"], ["try", `Download ISL-1 TRY for ${TRIAL_DAYS} days`], ["buy", "Buy ISL-1"], ["want", "Free ISL-1 for a video review"],
          ["faq", "Frequently asked questions"], ["promo", "Enter a promo code"], ["mypro", "Get your ISL-1 again"], ["terms", "Purchase terms"],
-         ["playback", "Playback Live — backing tracks on stage"], ["buyplayback", "Buy Playback Live"], ["myplayback", "Get your Playback Live again"],
+         ["playback", "Playback Live — backing tracks on stage"], ["buyplayback", "Buy Playback Live"], ["wantplayback", "Free Playback Live for a video review"], ["myplayback", "Get your Playback Live again"],
          ["paysupport", "Payment help"], ["support", "Contact the author"], ["about", "About and source code"], ["language", "Язык / Language"]],
   };
   for (const [lc, list] of Object.entries(cmds)) {
