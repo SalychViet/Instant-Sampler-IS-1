@@ -59,7 +59,7 @@ const FILES = {
   "Playback_Live_Lessons.mp4": "pl_lessons",
 };
 // Branding images (kept out of the public repo): sent to the bot once as files.
-const IMAGES = { "ISL-1_bot_banner.jpg": "isl_banner", "ISL-1_bot_avatar.jpg": "isl_avatar" };
+const IMAGES = { "ISL-1_bot_banner.jpg": "isl_banner", "ISL-1_bot_avatar.jpg": "isl_avatar", "Playback_Live_announce.jpg": "pl_announce" };
 const MANUALS = ["isl_manual_ru", "isl_manual_en", "isl_looper_ru", "isl_looper_en"];
 const KIT = {
   try: ["try_apk", "try_install", "try_install_en", ...MANUALS],
@@ -1115,6 +1115,77 @@ async function newsSend(env, chat) {
     rest ? kb([[{ text: `▶ Дальше (${Math.min(rest, BC_BATCH)})`, callback_data: "bc:go" }]]) : {});
 }
 
+// ------------------------------------------------------------------ Playback Live announcement
+// /announce — preview of the Playback Live announcement (photo "Playback_Live_announce.jpg" + text) and a button
+// that sends it in batches to everyone who downloaded ISL-1 (TRY, review, purchase), each in their language, once.
+// People who already have Playback Live are skipped. "plnews:<id>" — this person already got it.
+const PL_NEWS = {
+  ru: (link) =>
+    `🎤 <b>Новое приложение от SALYCH MUSIC — Playback Live</b>\n\n` +
+    `Для живых выступлений под фонограмму на Android 10+:\n` +
+    `• стемы песни — каждый трек на свой выход звуковой карты, клик и подсказки — в наушники\n` +
+    `• экран для сцены: волна песни, переходы и пауза ровно по тактам, локаторы\n` +
+    `• смена темпа и тональности без искажений, метроном, Ableton Link\n\n` +
+    `🚀 Бесплатная TRY — все функции, до ${PL_MAX_SONGS} песен. Полная версия — $4.99.\n` +
+    `👉 ${link}\n\n` +
+    `С уважением, ${INSTAGRAM}`,
+  en: (link) =>
+    `🎤 <b>A new app from SALYCH MUSIC — Playback Live</b>\n\n` +
+    `For live shows with backing tracks on Android 10+:\n` +
+    `• song stems — every track to its own output of your audio interface, click and cues to the headphones\n` +
+    `• a stage screen: song waveform, jumps and pause exactly on the bar, locators\n` +
+    `• tempo and key change without artifacts, metronome, Ableton Link\n\n` +
+    `🚀 Free TRY — all features, up to ${PL_MAX_SONGS} songs. Full version — $4.99.\n` +
+    `👉 ${link}\n\n` +
+    `Best regards, ${INSTAGRAM}`,
+};
+const PL_NEWS_BTN = { ru: ["🚀 Скачать Playback Live TRY", "🎤 Подробнее"], en: ["🚀 Download Playback Live TRY", "🎤 More"] };
+
+async function plNewsSend1(env, chat, lc) {
+  const me = (await env.DB.get("me")) || "";
+  const text = PL_NEWS[lc](me ? `https://t.me/${me}?start=pl` : PL_SOURCE_URL);
+  const markup = kb([[{ text: PL_NEWS_BTN[lc][0], callback_data: "pltry" }], [{ text: PL_NEWS_BTN[lc][1], callback_data: "pl" }]]);
+  const photo = await env.DB.get("img:pl_announce");
+  if (photo) return tg(env, "sendPhoto", { chat_id: chat, photo, caption: text, parse_mode: "HTML", ...markup });
+  return send(env, chat, text, markup);
+}
+
+async function plNewsPending(env) {
+  const all = await newsRecipients(env);
+  const left = [];
+  for (const [id, r] of all) {
+    if (await env.DB.get("plnews:" + id)) continue;
+    if ((await env.DB.get("pltry:" + id)) || (await hasFull(env, id, "pl"))) continue;
+    left.push([id, r]);
+  }
+  return { all, left };
+}
+
+async function plNewsPreview(env, chat) {
+  const { left } = await plNewsPending(env);
+  for (const lc of ["ru", "en"]) await plNewsSend1(env, chat, lc);
+  const pic = await env.DB.get("img:pl_announce");
+  return send(env, chat,
+    `Выше — анонс Playback Live на русском и английском${pic ? "" : " (картинки нет: пришлите файл Playback_Live_announce.jpg)"}.\n` +
+    `Получат: <b>${left.length}</b> — все, кто скачивал ISL-1, кроме тех, у кого уже есть Playback Live.`,
+    left.length ? kb([[{ text: `✅ Разослать ${left.length}`, callback_data: "plbc:go" }]]) : {});
+}
+
+async function plNewsSend(env, chat) {
+  const { left } = await plNewsPending(env);
+  if (!left.length) return send(env, chat, "Анонс Playback Live уже получили все ✅");
+  let ok = 0, failed = 0;
+  for (const [id, r] of left.slice(0, BC_BATCH)) {
+    const res = await plNewsSend1(env, id, await newsLang(env, id, r.key));
+    if (res.ok) ok++; else failed++;
+    await env.DB.put("plnews:" + id, res.ok ? "1" : "failed");
+  }
+  const rest = left.length - ok - failed;
+  return send(env, chat,
+    `Анонс: отправлено ${ok}` + (failed ? `, не доставлено: ${failed} (заблокировали бота)` : "") + `. Осталось: ${rest}.`,
+    rest ? kb([[{ text: `▶ Дальше (${Math.min(rest, BC_BATCH)})`, callback_data: "plbc:go" }]]) : {});
+}
+
 // ------------------------------------------------------------------ free ISL-1 for a video review
 // "ig:<id>"  the bot waits for this person's Instagram (1 hour)
 // "req:<id>" request: status pending / approved / rejected
@@ -1493,8 +1564,9 @@ async function onCallback(q, env) {
   if (d === "try" || d === "free") return sendTry(env, chat, t, q.from);
   if (d === "want") return wantFree(env, q.from, chat, t);
   if (d === "redeem" || d === "plredeem") return redeemCode(env, q.from, chat, t, code);
-  if (["rv_ok", "rv_no", "plrv_ok", "plrv_no", "adm", "bc"].includes(d) && !(await isAdmin(env, q.from.id))) return;
+  if (["rv_ok", "rv_no", "plrv_ok", "plrv_no", "adm", "bc", "plbc"].includes(d) && !(await isAdmin(env, q.from.id))) return;
   if (d === "bc") return newsSend(env, chat);
+  if (d === "plbc") return plNewsSend(env, chat);
   if (d === "rv_ok" || d === "rv_no") return decideRequest(env, q, d === "rv_ok", code);
   if (d === "plrv_ok" || d === "plrv_no") return decideRequest(env, q, d === "plrv_ok", code, "pl");
   if (d === "adm") return code === "req" ? showRequests(env, chat) : showList(env, chat, code);
@@ -1620,7 +1692,8 @@ async function onAdminDocument(m, env) {
 /** How many files are still missing — for ISL-1 (files + images) or for Playback Live. */
 async function progress(env, pl = false) {
   const files = Object.values(FILES).filter((k) => k.startsWith("pl_") === pl).map((k) => "file:" + k);
-  const need = pl ? files : [...files, ...Object.values(IMAGES).map((k) => "img:" + k)];
+  // the Playback Live announcement picture is optional and not counted
+  const need = pl ? files : [...files, ...Object.values(IMAGES).filter((k) => !k.startsWith("pl_")).map((k) => "img:" + k)];
   const have = await Promise.all(need.map((k) => env.DB.get(k)));
   const left = have.filter((v) => !v).length;
   return left ? `\nОсталось${pl ? " для Playback Live" : ""}: ${left}` : pl ? "\nPlayback Live: всё на месте 🎉" : "\nВсё на месте 🎉 Бот готов к продажам.";
@@ -1630,16 +1703,16 @@ async function onAdminImage(m, env, kind) {
   const bytes = await downloadFile(env, m.document.file_id);
   if (!bytes) return send(env, m.chat.id, "Не удалось скачать картинку, пришлите ещё раз.");
   const blob = new Blob([bytes], { type: "image/jpeg" });
-  if (kind === "isl_banner") {
-    // re-upload as a photo once to get a photo file_id for welcome messages
+  if (kind === "isl_banner" || kind === "pl_announce") {
+    // re-upload as a photo once to get a photo file_id for welcome / announcement messages
     const form = new FormData();
     form.append("chat_id", String(m.chat.id));
-    form.append("caption", "Баннер для приветствия ✅");
+    form.append("caption", kind === "isl_banner" ? "Баннер для приветствия ✅" : "Картинка для анонса Playback Live ✅ Рассылка: /announce");
     form.append("photo", blob, "banner.jpg");
     const r = await tgForm(env, "sendPhoto", form);
-    if (!r.ok) return send(env, m.chat.id, "Не удалось сохранить баннер ❌");
+    if (!r.ok) return send(env, m.chat.id, "Не удалось сохранить картинку ❌");
     const sizes = r.result.photo || [];
-    await env.DB.put("img:isl_banner", sizes[sizes.length - 1].file_id);
+    await env.DB.put("img:" + kind, sizes[sizes.length - 1].file_id);
   } else {
     const form = new FormData();
     form.append("photo", JSON.stringify({ type: "static", photo: "attach://avatar" }));
@@ -1648,7 +1721,7 @@ async function onAdminImage(m, env, kind) {
     if (!r.ok) return send(env, m.chat.id, "Не удалось поставить аватар ❌ Поставьте его в @BotFather → /setuserpic.");
     await env.DB.put("img:isl_avatar", "set");
   }
-  return send(env, m.chat.id, `✅ ${kind === "isl_banner" ? "Баннер" : "Аватар бота"} сохранён.` + (await progress(env)));
+  return send(env, m.chat.id, `✅ ${kind === "isl_banner" ? "Баннер" : kind === "pl_announce" ? "Анонс Playback Live" : "Аватар бота"} сохранён.` + (await progress(env, kind.startsWith("pl_"))));
 }
 
 async function onAdminText(m, env, cmd, rest, arg) {
@@ -1667,7 +1740,8 @@ async function onAdminText(m, env, cmd, rest, arg) {
       `/reply id текст — ответить покупателю\n` +
       `/refund id — вернуть Stars покупателю ISL-1; /refund id pl — покупателю Playback Live\n` +
       `/grant id — выдать ISL-1 вручную; /grant id pl — выдать Playback Live\n` +
-      `/broadcast — сообщение о новой версии ISL-1 всем, кто скачивал ISL-1\n\n` +
+      `/broadcast — сообщение о новой версии ISL-1 всем, кто скачивал ISL-1\n` +
+      `/announce — анонс Playback Live всем, кто скачивал ISL-1\n\n` +
       `<b>Цены сейчас</b>\n${priceLine(p, "ru")}\n` +
       Object.keys(pr).map((c) => `🎟 ${escapeHtml(c)}: $${fmt(pr[c])} · ${price(env, c).stars} ⭐ · ссылка t.me/${escapeHtml(me)}?start=${escapeHtml(c)}`).join("\n") +
       `\n${priceLine(plPrice(env, ""), "ru")} · страница: t.me/${escapeHtml(me)}?start=pl\n` +
@@ -1676,6 +1750,7 @@ async function onAdminText(m, env, cmd, rest, arg) {
   }
   if (cmd === "/stats") return showStats(env, chat);
   if (cmd === "/broadcast") return newsPreview(env, chat);
+  if (cmd === "/announce") return plNewsPreview(env, chat);
   if (cmd === "/requests") return showRequests(env, chat);
   if (cmd === "/list") return showList(env, chat, (rest[0] || "").toLowerCase());
   if (cmd === "/contacts") return sendContacts(env, chat, (rest[0] || "").toLowerCase());

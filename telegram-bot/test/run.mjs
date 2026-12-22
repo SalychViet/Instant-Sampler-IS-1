@@ -810,4 +810,38 @@ await test("Playback Live: ISL-1 broadcast does not go to Playback Live-only peo
   assert.equal([...env.DB.m.keys()].filter((k) => k.startsWith("news:")).length, pre);
 });
 
+await test("Playback Live announce: picture upload, admin-only preview, everyone from ISL-1 once, PL owners skipped", async () => {
+  await post({ message: { from: user(ADMIN), chat: { id: ADMIN }, document: { file_name: "Playback_Live_announce.jpg", file_id: "DOC_ANN" } } });
+  assert.equal(env.DB.m.get("img:pl_announce"), "BANNER_PHOTO");
+  assert.match(texts(), /Анонс Playback Live сохранён/);
+  await post(msg(user(USER), "/announce"));
+  assert.ok(!JSON.stringify(calls).includes("Новое приложение"), "not for buyers");
+  await post(cb(user(USER), "plbc:go"));
+  assert.ok(![...env.DB.m.keys()].some((k) => k.startsWith("plnews:")));
+
+  await post(msg(user(ADMIN), "/announce"));
+  const pre = sent("sendPhoto");
+  assert.equal(pre.length, 2);
+  assert.equal(pre[0].body.photo, "BANNER_PHOTO");
+  assert.match(pre[0].body.caption, /Новое приложение от SALYCH MUSIC — Playback Live/);
+  assert.match(pre[0].body.caption, /https:\/\/t\.me\/IS1_sampler_bot\?start=pl/);
+  assert.match(pre[0].body.caption, /salychmusic/);
+  assert.match(pre[1].body.caption, /A new app from SALYCH MUSIC/);
+  assert.ok(pre[0].body.caption.replace(/<[^>]+>/g, "").length < 1024, "fits a photo caption");
+  assert.deepEqual(pre[0].body.reply_markup.inline_keyboard.flat().map((b) => b.callback_data), ["pltry", "pl"]);
+  const total = Number(/Получат: <b>(\d+)<\/b>/.exec(texts())[1]);
+  assert.ok(total > 40);
+
+  let rounds = 0;
+  while (rounds++ < 10) {
+    await post(cb(user(ADMIN), "plbc:go"));
+    if (/уже получили все/.test(texts())) break;
+  }
+  const got = [...env.DB.m.keys()].filter((k) => k.startsWith("plnews:"));
+  assert.equal(got.length, total, "everyone exactly once");
+  assert.ok(!env.DB.m.has("plnews:" + ADMIN));
+  assert.ok(!env.DB.m.has("plnews:" + PLR), "already has Playback Live (review)");
+  assert.ok(!env.DB.m.has("plnews:" + USER) || !(env.DB.m.has("pltry:" + USER) || env.DB.m.has("plbuyer:" + USER)));
+});
+
 console.log(`\n${passed} tests passed · KV writes used: ${env.DB.writes}`);
