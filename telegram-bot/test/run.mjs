@@ -622,7 +622,7 @@ await test("Playback Live: menu button opens its page with $4.99 and TRY for 5 s
   assert.match(m.text, /\$4\.99/);
   assert.match(m.text, /250 ⭐/);
   assert.match(m.text, /до 5 песен/);
-  assert.deepEqual(m.reply_markup.inline_keyboard.flat().map((b) => b.callback_data), ["pltry", "plbuy", "plwant", "plmy", "plabout", "plfaq", "support", "menu"]);
+  assert.deepEqual(m.reply_markup.inline_keyboard.flat().map((b) => b.callback_data || b.url), ["pltry", "https://youtu.be/nhv7El1uVls", "plbuy", "plwant", "plmy", "plabout", "plfaq", "support", "menu"]);
   await post(msg(user(PLU, "en"), "/playback"));
   assert.match(texts(), /up to 5 songs/);
 });

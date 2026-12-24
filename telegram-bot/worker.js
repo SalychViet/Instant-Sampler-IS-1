@@ -35,6 +35,7 @@ const TRIAL_DAYS = 10;
 // Playback Live — the second app sold by this bot.
 const PL_VERSION = "0.2";
 const PL_SOURCE_URL = "https://github.com/SalychViet/playback-live";
+const PL_VIDEO = "https://youtu.be/nhv7El1uVls"; // video lesson on YouTube
 const PL_MAX_SONGS = 5;
 const INSTAGRAM = `<a href="https://www.instagram.com/salychmusic?obrf=aGpxZzN2NmlqYzVx&amp;utm_source=qr">@salychmusic</a>`;
 
@@ -240,6 +241,7 @@ const T = {
       `📄 Вместе с приложением: инструкция по установке и руководство (PDF, RU/EN) и видеоуроки.\n\n` +
       priceLine(p, "ru") + `\nЕсть промокод? Отправьте <code>/promo КОД</code>`,
     btnPlTry: `🚀 Скачать Playback Live TRY (${PL_MAX_SONGS} песен)`,
+    btnPlVideo: "🎬 Видеоурок на YouTube",
     btnPlBuy: "⭐ Купить Playback Live",
     btnPlMy: "📦 Мой Playback Live",
     sendingPlTry: `Отправляю Playback Live TRY 👇 Инструкции и руководство — на русском и английском, видеоуроки — там же. Начните с инструкции по установке.`,
@@ -367,6 +369,7 @@ const T = {
       `📄 Comes with an install guide and a user guide (PDF, EN/RU) and video lessons.\n\n` +
       priceLine(p, "en") + `\nHave a promo code? Send <code>/promo CODE</code>`,
     btnPlTry: `🚀 Download Playback Live TRY (${PL_MAX_SONGS} songs)`,
+    btnPlVideo: "🎬 Video lesson on YouTube (in Russian)",
     btnPlBuy: "⭐ Buy Playback Live",
     btnPlMy: "📦 My Playback Live",
     sendingPlTry: `Here is Playback Live TRY 👇 The install guide and user guide are included in English and Russian, plus video lessons. Start with the install guide.`,
@@ -1491,6 +1494,7 @@ async function showTerms(env, chat, t, code, prefix = "") {
 function plMenu(t, code) {
   return kb([
     [{ text: t.btnPlTry, callback_data: "pltry" }],
+    [{ text: t.btnPlVideo, url: PL_VIDEO }],
     [{ text: t.btnPlBuy, callback_data: "plbuy" + codeSuffix(code) }],
     [{ text: t.btnPlWant, callback_data: "plwant" }],
     [{ text: t.btnPlMy, callback_data: "plmy" }, { text: t.btnPlAbout, callback_data: "plabout" }],
@@ -1508,7 +1512,7 @@ async function sendPlTry(env, chat, t, user) {
   if (ids[0]) await send(env, chat, t.sendingPlTry);
   if (await sendKit(env, chat, "pl_try", t)) {
     await trackTry(env, user, "pl");
-    await send(env, chat, t.plTryOffer, kb([[{ text: t.btnPlWant, callback_data: "plwant" }], [{ text: t.btnPlBuy, callback_data: "plbuy" }]]));
+    await send(env, chat, t.plTryOffer, kb([[{ text: t.btnPlVideo, url: PL_VIDEO }], [{ text: t.btnPlWant, callback_data: "plwant" }], [{ text: t.btnPlBuy, callback_data: "plbuy" }]]));
   }
 }
 
@@ -1796,7 +1800,7 @@ async function onAdminText(m, env, cmd, rest, arg) {
 }
 
 // Bot menu commands. Bump COMMANDS_REV when the list changes — the bot updates Telegram by itself on the next message.
-const COMMANDS_REV = "7";
+const COMMANDS_REV = "8";
 async function setCommands(env) {
   const out = {};
   const cmds = {
